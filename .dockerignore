@@ -1,0 +1,22 @@
+# Docker build zamanı hansı faylların image-ə göndəriləcəyini müəyyən edir: hər şey istisna olunur,
+# yalnız build üçün lazım olan fayllar geri əlavə edilir.
+# Allowlist build context: exclude everything, then re-include only what the build stage of the Dockerfile COPYs.
+# This keeps out build/, .gradle/ (host caches), .idea/, .env (secrets), docs/ and the Dockerfile/compose
+# files themselves, so the context stays small and editing docs does not invalidate the build cache.
+# Re-includes are top-level only. Subpaths that are not needed are then excluded again explicitly.
+*
+
+# Gradle wrapper: script and the whole gradle/ directory.
+# gradle/wrapper/gradle-wrapper.jar is REQUIRED (gradlew cannot start without it), so never add "*.jar" here.
+!gradlew
+!gradle
+
+# Build scripts
+!settings.gradle
+!build.gradle
+!gradle.properties
+
+# Sources: only src/main is compiled into the image.
+!src
+src/test
+src/integrationTest

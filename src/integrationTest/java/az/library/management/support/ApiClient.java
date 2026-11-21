@@ -1,0 +1,207 @@
+package az.library.management.support;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Real HTTP against a running application (random port): real Tomcat threads, so every request gets its own pooled
+ * connection and its own transaction. HTTP/1.1, UTF-8 bodies. Thread-safe.
+ */
+public final class ApiClient {
+
+    public static final ObjectMapper JSON = JsonMapper.builder().build();
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(90);
+
+    private final String baseUrl;
+
+    public ApiClient(int port) {
+        this.baseUrl = "http://localhost:" + port;
+    }
+
+    public String baseUrl() {
+        return baseUrl;
+    }
+
+    // ------------------------------------------------------------------------------------------ domain shortcuts
+
+    public Response createBook(String title, int totalCopies) {
+        return post("/api/v1/books", json("title", title, "author", "Test Author", "totalCopies", totalCopies));
+    }
+
+    public Response createMember(String fullName, String email) {
+        return post("/api/v1/members", json("fullName", fullName, "email", email));
+    }
+
+    public Response borrow(long bookId, long memberId) {
+        return post("/api/v1/loans", json("bookId", bookId, "memberId", memberId));
+    }
+
+    public Response returnLoan(long loanId) {
+        return send(request("/api/v1/loans/" + loanId + "/return", null).POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    public Response getBook(long id) {
+        return get("/api/v1/books/" + id);
+    }
+
+    public Response getLoan(long id) {
+        return get("/api/v1/loans/" + id);
+    }
+
+    // ------------------------------------------------------------------------------------------ raw HTTP
+
+    public Response get(String path) {
+        return get(path, null);
+    }
+
+    public Response get(String path, String acceptLanguage) {
+        return send(request(path, acceptLanguage).GET());
+    }
+
+    public Response post(String path, String body) {
+        return post(path, body, null);
+    }
+
+    public Response post(String path, String body, String acceptLanguage) {
+        return send(request(path, acceptLanguage)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)));
+    }
+
+    public Response send(HttpRequest.Builder builder) {
+        HttpRequest request = builder.build();
+        try {
+            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return new Response(request.method() + " " + request.uri().getPath(), response);
+        } catch (IOException e) {
+            throw new UncheckedIOException(request.method() + " " + request.uri() + " failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted during " + request.uri(), e);
+        }
+    }
+
+    public HttpRequest.Builder request(String path, String acceptLanguage) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(REQUEST_TIMEOUT);
+        if (acceptLanguage != null) {
+            builder.header("Accept-Language", acceptLanguage);
+        }
+        return builder;
+    }
+
+    /** Builds a JSON object from alternating name/value pairs (values: String, Number, Boolean, null). */
+    public static String json(Object... namesAndValues) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            map.put((String) namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return JSON.writeValueAsString(map);
+    }
+
+    /** An HTTP response with its body parsed as JSON when possible. */
+    public static final class Response {
+
+        private final String call;
+        private final HttpResponse<String> raw;
+        private final JsonNode json;
+
+        Response(String call, HttpResponse<String> raw) {
+            this.call = call;
+            this.raw = raw;
+            JsonNode parsed = null;
+            String body = raw.body();
+            if (body != null && !body.isBlank()) {
+                try {
+                    parsed = JSON.readTree(body);
+                } catch (RuntimeException notJson) {
+                    parsed = null;
+                }
+            }
+            this.json = parsed;
+        }
+
+        public int status() {
+            return raw.statusCode();
+        }
+
+        public String body() {
+            return raw.body();
+        }
+
+        public JsonNode json() {
+            if (json == null) {
+                throw new AssertionError(this + " has no JSON body");
+            }
+            return json;
+        }
+
+        public String header(String name) {
+            return raw.headers().firstValue(name).orElse(null);
+        }
+
+        public String contentType() {
+            return header("Content-Type");
+        }
+
+        public String code() {
+            return text("code");
+        }
+
+        public String detail() {
+            return text("detail");
+        }
+
+        public long id() {
+            return json().path("id").asLong();
+        }
+
+        /** Text of a top-level field, or null when absent / JSON null / no JSON body. */
+        public String text(String field) {
+            if (json == null) {
+                return null;
+            }
+            JsonNode node = json.get(field);
+            return node == null || node.isNull() ? null : node.asString();
+        }
+
+        /** Message of the first {@code errors[]} entry for {@code field}, or null. */
+        public String fieldError(String field) {
+            if (json == null || !json.has("errors")) {
+                return null;
+            }
+            for (JsonNode error : json.get("errors")) {
+                if (field.equals(error.path("field").asString(null))) {
+                    return error.path("message").asString(null);
+                }
+            }
+            return null;
+        }
+
+        public boolean is5xx() {
+            return status() >= 500;
+        }
+
+        @Override
+        public String toString() {
+            return call + " -> " + status() + " " + raw.body();
+        }
+    }
+}

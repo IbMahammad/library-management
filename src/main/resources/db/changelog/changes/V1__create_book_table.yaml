@@ -1,0 +1,79 @@
+# book (kitab) cədvəlini yaradan Liquibase miqrasiyası: sütunlar  , əsas açar, unikal ISBN və stok üçün yoxlama qaydaları.
+# Converted from V1__create_book_table.sql (formatted SQL) to native Liquibase YAML; the resulting schema is identical.
+#
+# IDENTITY: logicalFilePath keeps the ORIGINAL path, which is part of the changeset identity (id + author + path)
+# stored in DATABASECHANGELOG. It is load-bearing: never remove it, and never add changesets to this file.
+# CHECKSUM: validCheckSum lists the checksum of the original formatted-SQL changeset, so databases that applied the
+# SQL version keep validating. Native change types have a different checksum; the schema they produce is the same.
+#
+# IMMUTABLE ONCE APPLIED: never edit a changeset that has run anywhere (Liquibase checksums it). Add a new one.
+#
+# Index notes (every index is tied to a real query):
+#   pk_book       GET /books/{id}, GET /books page ordered by id, FK target of loan.book_id, row lock
+#                 "SELECT ... FROM book WHERE id = :id FOR NO KEY UPDATE" and the guarded stock UPDATEs by id.
+#   uq_book_isbn  BooksRepository.existsByIsbn(isbn) and the race backstop for duplicate ISBNs (service maps it to 409).
+#                 PostgreSQL treats NULLs as distinct, so any number of books may have no ISBN.
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-table-book
+      author: library
+      logicalFilePath: db/changelog/changes/001-book.sql
+      validCheckSum:
+        - 9:c82a49ec596f0a30deb3078831c50b75
+      comment: Book catalogue with server-owned stock. Stock only changes through guarded relative UPDATEs.
+      changes:
+        - createTable:
+            tableName: book
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_book
+              - column:
+                  name: title
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: author
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: isbn
+                  type: varchar(17)
+                  constraints:
+                    unique: true
+                    uniqueConstraintName: uq_book_isbn
+              - column:
+                  name: total_copies
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: available_copies
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  defaultValueComputed: now()
+                  constraints:
+                    nullable: false
+        # Named CHECK constraints: Liquibase OSS has no native addCheckConstraint (Pro only), so they stay SQL.
+        # The API creates books with 1..10000 copies and nothing ever changes total_copies, so 0 is never valid.
+        # The upper bound stays in API validation only (business rule, not a data-integrity rule).
+        - sql:
+            sql: >-
+              ALTER TABLE book
+              ADD CONSTRAINT ck_book_total_copies_positive CHECK (total_copies >= 1),
+              ADD CONSTRAINT ck_book_available_copies_non_negative CHECK (available_copies >= 0),
+              ADD CONSTRAINT ck_book_available_copies_le_total CHECK (available_copies <= total_copies)
+      rollback:
+        - dropTable:
+            tableName: book

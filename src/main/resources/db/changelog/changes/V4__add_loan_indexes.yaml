@@ -1,0 +1,83 @@
+# loan cədvəli üçün indeksləri yaradan Liquibase miqrasiyası. Onlardan biri bir üzvün eyni anda 3-dən çox
+# aktiv borcu olmasının qarşısını verilənlər bazası səviyyəsində alır.
+# Converted from V4__add_loan_indexes.sql (formatted SQL) to native Liquibase YAML; the resulting schema is identical.
+#
+# IDENTITY: logicalFilePath keeps the ORIGINAL path, which is part of the changeset identity (id + author + path)
+# stored in DATABASECHANGELOG. It is load-bearing: never remove it, and never add changesets to this file.
+# CHECKSUM: validCheckSum lists the checksum of the original formatted-SQL changeset, so databases that applied the
+# SQL version keep validating. Native change types have a different checksum; the schema they produce is the same.
+#
+# IMMUTABLE ONCE APPLIED: never edit a changeset that has run anywhere (Liquibase checksums it). Add a new one.
+#
+# The indexes below are created in the same release as the (empty) table, so a plain CREATE INDEX is instant.
+# Any index added LATER to a populated loan table must use CREATE INDEX CONCURRENTLY in its own changeset with
+# runInTransaction:false, so it does not block writes while it builds.
+databaseChangeLog:
+  - changeSet:
+      id: 004-create-index-loan-member-active-slot
+      author: library
+      logicalFilePath: db/changelog/changes/003-loan.sql
+      validCheckSum:
+        - 9:2e5f004feb039c93489671a6819ecfbd
+      comment: Database backstop for the 3-active-loans-per-member limit; also serves every ACTIVE-loan lookup.
+      # Queries served:
+      #   LoansRepository.findFreeActiveSlot: NOT EXISTS (... WHERE member_id = :m AND status = 'ACTIVE' AND active_slot = s)
+      #   LoansRepository.search(memberId, ACTIVE, page): member_id = :m AND status = 'ACTIVE' (at most 3 rows)
+      #   LoansRepository.search(null, ACTIVE, page): usable for the whole ACTIVE set (predicate match); that set is
+      #     bounded by total stock, not by loan history. No dedicated index for it until production plans show a need.
+      # A violation means two ACTIVE loans claimed the same slot: the locking protocol was bypassed (-> 500, not 409).
+      # Partial index (WHERE predicate): createIndex has no predicate support in Liquibase OSS, so it stays SQL.
+      changes:
+        - sql:
+            sql: CREATE UNIQUE INDEX uq_loan_member_active_slot ON loan (member_id, active_slot) WHERE status = 'ACTIVE'
+      rollback:
+        - dropIndex:
+            indexName: uq_loan_member_active_slot
+            tableName: loan
+
+  - changeSet:
+      id: 005-create-index-loan-member-id-id
+      author: library
+      logicalFilePath: db/changelog/changes/003-loan.sql
+      validCheckSum:
+        - 9:a93c6ac16cf3f899cf1c7b7b77325d78
+      comment: Per-member loan history listing, and the index for FK fk_loan_member.
+      # Queries served:
+      #   LoansRepository.search(memberId, null, page)     WHERE member_id = :m ORDER BY id LIMIT n  (ordered index scan)
+      #   LoansRepository.search(memberId, RETURNED, page) same scan, status filtered on the heap
+      #   FK check on member (DELETE/UPDATE of member.id is RESTRICTed and needs this lookup to be indexed)
+      changes:
+        - createIndex:
+            indexName: ix_loan_member_id_id
+            tableName: loan
+            columns:
+              - column:
+                  name: member_id
+              - column:
+                  name: id
+      rollback:
+        - dropIndex:
+            indexName: ix_loan_member_id_id
+            tableName: loan
+
+  - changeSet:
+      id: 006-create-index-loan-book-id
+      author: library
+      logicalFilePath: db/changelog/changes/003-loan.sql
+      validCheckSum:
+        - 9:6596fd3214fb4ca4d8aa5565745d4ace
+      comment: Index for FK fk_loan_book.
+      # Queries served:
+      #   FK check on book: ON DELETE/UPDATE RESTRICT looks up loan rows by book_id; without this index that check is a
+      #   sequential scan of the whole (ever-growing) loan history while holding a lock on the book row.
+      changes:
+        - createIndex:
+            indexName: ix_loan_book_id
+            tableName: loan
+            columns:
+              - column:
+                  name: book_id
+      rollback:
+        - dropIndex:
+            indexName: ix_loan_book_id
+            tableName: loan

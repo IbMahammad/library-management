@@ -1,0 +1,251 @@
+package az.library.management.support;
+
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * JDBC helper on SEPARATE connections (never the application's transaction or pool). Every call opens a fresh
+ * connection in autocommit mode, so fixtures are committed before any worker starts, and every read sees the latest
+ * committed state in a new transaction.
+ */
+public final class Db {
+
+    /** Fixture borrow dates are far in the past so a return under any test clock satisfies return_date >= borrow_date. */
+    public static final LocalDate OLD_BORROW_DATE = LocalDate.of(2026, 1, 1);
+
+    private static final AtomicInteger SEQ = new AtomicInteger();
+
+    private final TestDatabase database;
+
+    public Db(TestDatabase database) {
+        this.database = database;
+    }
+
+    public Connection connection() {
+        return database.newConnection();
+    }
+
+    // ------------------------------------------------------------------------------------------ reset
+
+    public void truncateAll() {
+        execute("TRUNCATE loan, member, book RESTART IDENTITY");
+    }
+
+    // ------------------------------------------------------------------------------------------ fixtures
+
+    /** Book with {@code totalCopies} copies, all on the shelf. */
+    public long book(int totalCopies) {
+        return book("Fixture book " + SEQ.incrementAndGet(), totalCopies, totalCopies);
+    }
+
+    public long book(String title, int totalCopies, int availableCopies) {
+        return queryLong("INSERT INTO book (title, author, total_copies, available_copies) VALUES (?, 'Fixture Author', ?, ?) "
+                + "RETURNING id", title, totalCopies, availableCopies);
+    }
+
+    public long member() {
+        int n = SEQ.incrementAndGet();
+        return queryLong("INSERT INTO member (full_name, email) VALUES (?, ?) RETURNING id",
+                "Fixture Member " + n, "fixture" + n + "@example.az");
+    }
+
+    /** ACTIVE loan in {@code slot}, committed together with the matching stock decrement (one transaction). */
+    public long activeLoan(long bookId, long memberId, int slot) {
+        try (Connection c = connection()) {
+            c.setAutoCommit(false);
+            long id;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE book SET available_copies = available_copies - 1 WHERE id = ? AND available_copies > 0")) {
+                ps.setLong(1, bookId);
+                assertThat(ps.executeUpdate()).as("fixture: book %d has a copy to lend", bookId).isEqualTo(1);
+            }
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO loan (book_id, member_id, status, active_slot, "
+                    + "borrow_date) VALUES (?, ?, 'ACTIVE', ?, ?) RETURNING id")) {
+                ps.setLong(1, bookId);
+                ps.setLong(2, memberId);
+                ps.setInt(3, slot);
+                ps.setDate(4, Date.valueOf(OLD_BORROW_DATE));
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    id = rs.getLong(1);
+                }
+            }
+            c.commit();
+            return id;
+        } catch (SQLException e) {
+            throw new IllegalStateException("fixture activeLoan failed", e);
+        }
+    }
+
+    /** RETURNED loan (history only; does not touch stock). */
+    public long returnedLoan(long bookId, long memberId, int slot) {
+        return queryLong("INSERT INTO loan (book_id, member_id, status, active_slot, borrow_date, return_date) "
+                        + "VALUES (?, ?, 'RETURNED', ?, ?, ?) RETURNING id",
+                bookId, memberId, slot, Date.valueOf(OLD_BORROW_DATE), Date.valueOf(OLD_BORROW_DATE.plusDays(7)));
+    }
+
+    // ------------------------------------------------------------------------------------------ reads (fresh tx)
+
+    public record BookRow(long id, int totalCopies, int availableCopies) {
+    }
+
+    public record LoanRow(long id, long bookId, long memberId, String status, int activeSlot,
+                          LocalDate borrowDate, LocalDate returnDate) {
+    }
+
+    public BookRow bookRow(long id) {
+        try (Connection c = connection();
+             PreparedStatement ps = c.prepareStatement("SELECT id, total_copies, available_copies FROM book WHERE id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new BookRow(rs.getLong(1), rs.getInt(2), rs.getInt(3));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public int availableCopies(long bookId) {
+        BookRow row = bookRow(bookId);
+        assertThat(row).as("book %d exists", bookId).isNotNull();
+        return row.availableCopies();
+    }
+
+    public List<LoanRow> loans() {
+        return loans("SELECT id, book_id, member_id, status, active_slot, borrow_date, return_date FROM loan ORDER BY id");
+    }
+
+    public LoanRow loan(long id) {
+        List<LoanRow> rows = loans("SELECT id, book_id, member_id, status, active_slot, borrow_date, return_date "
+                + "FROM loan WHERE id = " + id);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private List<LoanRow> loans(String sql) {
+        try (Connection c = connection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            List<LoanRow> rows = new ArrayList<>();
+            while (rs.next()) {
+                Date returned = rs.getDate(7);
+                rows.add(new LoanRow(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4), rs.getInt(5),
+                        rs.getDate(6).toLocalDate(), returned == null ? null : returned.toLocalDate()));
+            }
+            return rows;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public long countLoans() {
+        return queryLong("SELECT count(*) FROM loan");
+    }
+
+    public long countActiveLoans(long memberId) {
+        return queryLong("SELECT count(*) FROM loan WHERE member_id = ? AND status = 'ACTIVE'", memberId);
+    }
+
+    public long countRows(String table) {
+        return queryLong("SELECT count(*) FROM " + table);
+    }
+
+    // ------------------------------------------------------------------------------------------ invariant oracle
+
+    /**
+     * The lending invariants, read from a fresh transaction:
+     * <ol>
+     *   <li>every book: available_copies = total_copies - count(ACTIVE loans of the book);</li>
+     *   <li>no member has more than 3 ACTIVE loans;</li>
+     *   <li>status = ACTIVE exactly when return_date is null;</li>
+     *   <li>no two ACTIVE loans of one member share a slot.</li>
+     * </ol>
+     */
+    public void assertInvariants() {
+        assertThat(queryStrings("""
+                SELECT 'book ' || b.id || ': total=' || b.total_copies || ' available=' || b.available_copies
+                       || ' active=' || count(l.id)
+                FROM book b LEFT JOIN loan l ON l.book_id = b.id AND l.status = 'ACTIVE'
+                GROUP BY b.id, b.total_copies, b.available_copies
+                HAVING b.available_copies <> b.total_copies - count(l.id)
+                """)).as("stock invariant: available = total - ACTIVE loans").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'member ' || member_id || ': active=' || count(*)
+                FROM loan WHERE status = 'ACTIVE' GROUP BY member_id HAVING count(*) > 3
+                """)).as("member limit invariant: at most 3 ACTIVE loans").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'loan ' || id || ': status=' || status || ' return_date=' || coalesce(return_date::text, 'null')
+                FROM loan WHERE (status = 'ACTIVE') <> (return_date IS NULL)
+                """)).as("ACTIVE <=> return_date IS NULL").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'member ' || member_id || ' slot ' || active_slot
+                FROM loan WHERE status = 'ACTIVE' GROUP BY member_id, active_slot HAVING count(*) > 1
+                """)).as("distinct active slots per member").isEmpty();
+    }
+
+    // ------------------------------------------------------------------------------------------ low level
+
+    public void execute(String sql) {
+        try (Connection c = connection(); Statement st = c.createStatement()) {
+            st.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException("SQL failed: " + sql, e);
+        }
+    }
+
+    /** Executes a statement and returns the SQLException it raised (null when it succeeded). */
+    public SQLException executeExpectingFailure(String sql, Object... params) {
+        try (Connection c = connection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            bind(ps, params);
+            ps.execute();
+            return null;
+        } catch (SQLException e) {
+            return e;
+        }
+    }
+
+    public long queryLong(String sql, Object... params) {
+        try (Connection c = connection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("No row: " + sql);
+                }
+                return rs.getLong(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("SQL failed: " + sql, e);
+        }
+    }
+
+    public List<String> queryStrings(String sql, Object... params) {
+        try (Connection c = connection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            bind(ps, params);
+            List<String> out = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("SQL failed: " + sql, e);
+        }
+    }
+
+    private static void bind(PreparedStatement ps, Object... params) throws SQLException {
+        for (int i = 0; i < params.length; i++) {
+            ps.setObject(i + 1, params[i]);
+        }
+    }
+}

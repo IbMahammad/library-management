@@ -1,0 +1,60 @@
+# member (üzv) cədvəlini yaradan Liquibase miqrasiyası: unikal və həmişə kiçik hərfli e-poçt qaydası ilə.
+# Converted from V2__create_member_table.sql (formatted SQL) to native Liquibase YAML; the resulting schema is identical.
+#
+# IDENTITY: logicalFilePath keeps the ORIGINAL path, which is part of the changeset identity (id + author + path)
+# stored in DATABASECHANGELOG. It is load-bearing: never remove it, and never add changesets to this file.
+# CHECKSUM: validCheckSum lists the checksum of the original formatted-SQL changeset, so databases that applied the
+# SQL version keep validating. Native change types have a different checksum; the schema they produce is the same.
+#
+# IMMUTABLE ONCE APPLIED: never edit a changeset that has run anywhere (Liquibase checksums it). Add a new one.
+#
+# Index notes (every index is tied to a real query):
+#   pk_member        GET /members/{id}, GET /members page ordered by id, FK target of loan.member_id, row lock
+#                    "SELECT id FROM member WHERE id = :id FOR NO KEY UPDATE" (serialises borrows per member).
+#   uq_member_email  MembersRepository.existsByEmail(email) and the race backstop for duplicate e-mails (409).
+#                    The application stores e-mails lower-cased; ck_member_email_lower_case guarantees it, so a
+#                    plain unique constraint is case-insensitive in effect (no lower(email) expression index needed).
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-table-member
+      author: library
+      logicalFilePath: db/changelog/changes/002-member.sql
+      validCheckSum:
+        - 9:db3aa608688217a9b1c0466ce0b672ac
+      comment: Library members. E-mail is unique and always stored lower-case.
+      changes:
+        - createTable:
+            tableName: member
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_member
+              - column:
+                  name: full_name
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: email
+                  type: varchar(254)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_member_email
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  defaultValueComputed: now()
+                  constraints:
+                    nullable: false
+        # Named CHECK constraint: Liquibase OSS has no native addCheckConstraint (Pro only), so it stays SQL.
+        - sql:
+            sql: ALTER TABLE member ADD CONSTRAINT ck_member_email_lower_case CHECK (email = lower(email))
+      rollback:
+        - dropTable:
+            tableName: member

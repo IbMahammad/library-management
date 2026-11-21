@@ -1,0 +1,81 @@
+# Tətbiqin əsas konfiqurasiyası: verilənlər bazası bağlantısı, Liquibase, JSON qaydaları, dillər, port və
+# biznes saat qurşağı (Asia/Baku). Docker-də bu dəyərlər mühit dəyişənləri (environment variables) ilə əvəz olunur.
+spring:
+  application:
+    name: library-management
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/library}
+    username: ${SPRING_DATASOURCE_USERNAME:library}
+    password: ${SPRING_DATASOURCE_PASSWORD:library}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+      # Bounded waits: a lending request never blocks forever on a contested row.
+      # lock_timeout -> SQLSTATE 55P03 -> HTTP 503 CONCURRENCY_TIMEOUT (never a 409 lending conflict).
+      connection-init-sql: "SET lock_timeout = '${library.db.lock-timeout}'; SET statement_timeout = '${library.db.statement-timeout}'"
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+    # Separate connection settings => Boot gives Liquibase its own DataSource, so migrations do NOT inherit the
+    # request-path lock_timeout/statement_timeout from Hikari's connection-init-sql (a long index build or backfill
+    # must not be killed at startup).
+    url: ${spring.datasource.url}
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
+    analytics-enabled: false
+  jackson:
+    deserialization:
+      # Server-owned fields (id, availableCopies, status, borrowDate, returnDate, createdAt) are rejected, not ignored.
+      fail-on-unknown-properties: true
+      # {"bookId": 1.9} must be a 400, not a silent borrow of book 1.
+      accept-float-as-int: false
+    mapper:
+      # {"totalCopies": "5"} must be a 400: no string/number/boolean scalar coercion.
+      allow-coercion-of-scalars: false
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: 8080
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+
+library:
+  business-zone: ${LIBRARY_BUSINESS_ZONE:Asia/Baku}
+  db:
+    # Applied per connection by Hikari (connection-init-sql). A lock waiter gives up after lock-timeout
+    # (SQLSTATE 55P03 -> HTTP 503 CONCURRENCY_TIMEOUT) instead of holding a pooled connection indefinitely.
+    lock-timeout: 2s
+    statement-timeout: 15s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
