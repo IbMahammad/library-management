@@ -1,8 +1,7 @@
 package az.library.management.controller;
 
-import az.library.management.exceptions.BookHasHistoryException;
-import az.library.management.exceptions.BookIsbnAlreadyExistsException;
-import az.library.management.exceptions.BookNotFoundException;
+import az.library.management.exceptions.ErrorCode;
+import az.library.management.exceptions.ApiException;
 import az.library.management.model.request.BookUpdateRequestV1;
 import az.library.management.model.response.BookResponseV1;
 import az.library.management.model.response.PageResponse;
@@ -37,9 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Kitabın inzibati əməliyyatları (redaktə, arxiv, silmə, axtarış) üçün web-slice testi: servis mock edilir.
- */
+/** Web-slice test for the book administration endpoints (edit, archive, delete, search); services are mocked. */
 class BookAdminControllerV1Test extends WebSliceTestBase {
 
     private static final Instant CREATED = Instant.parse("2026-11-16T08:30:00Z");
@@ -141,7 +138,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void updateOfUnknownBookIs404() throws Exception {
-        given(bookService.update(eq(9L), any())).willThrow(new BookNotFoundException(9L));
+        given(bookService.update(eq(9L), any())).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
 
         MvcResult result = mvc.perform(put("/api/v1/books/9").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"author\":\"A\"}"))
@@ -155,7 +152,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void updateWithTakenIsbnIs409() throws Exception {
-        given(bookService.update(eq(1L), any())).willThrow(new BookIsbnAlreadyExistsException("978-0-00-000000-2"));
+        given(bookService.update(eq(1L), any())).willThrow(new ApiException(ErrorCode.BOOK_ISBN_ALREADY_EXISTS));
 
         MvcResult result = mvc.perform(put("/api/v1/books/1").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"author\":\"A\",\"isbn\":\"978-0-00-000000-2\"}"))
@@ -205,8 +202,8 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"archive", "reactivate"})
     void archiveAndReactivateOfUnknownBookAre404(String action) throws Exception {
-        given(bookService.archive(9L)).willThrow(new BookNotFoundException(9L));
-        given(bookService.reactivate(9L)).willThrow(new BookNotFoundException(9L));
+        given(bookService.archive(9L)).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        given(bookService.reactivate(9L)).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
 
         MvcResult result = mvc.perform(post("/api/v1/books/9/" + action))
                 .andExpect(status().isNotFound())
@@ -240,7 +237,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteOfBookWithHistoryIs409() throws Exception {
-        willThrow(new BookHasHistoryException(1L)).given(bookService).delete(1L);
+        willThrow(new ApiException(ErrorCode.BOOK_HAS_HISTORY)).given(bookService).delete(1L);
 
         MvcResult result = mvc.perform(delete("/api/v1/books/1"))
                 .andExpect(status().isConflict())
@@ -255,7 +252,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteOfBookWithHistoryIsLocalisedInEnglish() throws Exception {
-        willThrow(new BookHasHistoryException(1L)).given(bookService).delete(1L);
+        willThrow(new ApiException(ErrorCode.BOOK_HAS_HISTORY)).given(bookService).delete(1L);
 
         mvc.perform(delete("/api/v1/books/1").header("Accept-Language", "en"))
                 .andExpect(status().isConflict())
@@ -266,7 +263,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteOfUnknownBookIs404() throws Exception {
-        willThrow(new BookNotFoundException(9L)).given(bookService).delete(9L);
+        willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND)).given(bookService).delete(9L);
 
         mvc.perform(delete("/api/v1/books/9"))
                 .andExpect(status().isNotFound())

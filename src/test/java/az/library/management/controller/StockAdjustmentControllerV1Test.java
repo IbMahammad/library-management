@@ -1,8 +1,7 @@
 package az.library.management.controller;
 
-import az.library.management.exceptions.BookNotFoundException;
-import az.library.management.exceptions.NotEnoughAvailableCopiesException;
-import az.library.management.exceptions.TotalCopiesLimitExceededException;
+import az.library.management.exceptions.ErrorCode;
+import az.library.management.exceptions.ApiException;
 import az.library.management.model.enums.StockAdjustmentType;
 import az.library.management.model.request.StockAdjustmentRequestV1;
 import az.library.management.model.response.PageResponse;
@@ -34,9 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Kitabın stok dəyişiklikləri (POST/GET /api/v1/books/{id}/stock-adjustments) üçün web-slice testi.
- */
+/** Web-slice test for POST/GET /api/v1/books/{id}/stock-adjustments; services are mocked. */
 class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     private static final String URL = "/api/v1/books/1/stock-adjustments";
@@ -181,7 +178,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void withdrawingMoreThanAvailableIs409InAzerbaijaniByDefault() throws Exception {
-        given(stockService.adjust(eq(1L), any())).willThrow(new NotEnoughAvailableCopiesException(1L));
+        given(stockService.adjust(eq(1L), any())).willThrow(new ApiException(ErrorCode.NOT_ENOUGH_AVAILABLE_COPIES));
 
         MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("WITHDRAW", 9, "r")))
                 .andExpect(status().isConflict())
@@ -198,7 +195,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void withdrawingMoreThanAvailableIsLocalisedInEnglish() throws Exception {
-        given(stockService.adjust(eq(1L), any())).willThrow(new NotEnoughAvailableCopiesException(1L));
+        given(stockService.adjust(eq(1L), any())).willThrow(new ApiException(ErrorCode.NOT_ENOUGH_AVAILABLE_COPIES));
 
         mvc.perform(post(URL).header("Accept-Language", "en-US").contentType(MediaType.APPLICATION_JSON)
                         .content(body("WITHDRAW", 9, "r")))
@@ -210,7 +207,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void addingBeyondTheTotalLimitIs409() throws Exception {
-        given(stockService.adjust(eq(1L), any())).willThrow(new TotalCopiesLimitExceededException(1L));
+        given(stockService.adjust(eq(1L), any())).willThrow(new ApiException(ErrorCode.TOTAL_COPIES_LIMIT_EXCEEDED));
 
         MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("ADD", 10_000, "r")))
                 .andExpect(status().isConflict())
@@ -222,7 +219,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void adjustingUnknownBookIs404() throws Exception {
-        given(stockService.adjust(eq(1L), any())).willThrow(new BookNotFoundException(1L));
+        given(stockService.adjust(eq(1L), any())).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
 
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("ADD", 1, "r")))
                 .andExpect(status().isNotFound())
@@ -274,7 +271,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void historyOfUnknownBookIs404() throws Exception {
-        given(stockService.listForBook(eq(1L), any())).willThrow(new BookNotFoundException(1L));
+        given(stockService.listForBook(eq(1L), any())).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
 
         MvcResult result = mvc.perform(get(URL))
                 .andExpect(status().isNotFound())

@@ -1,5 +1,3 @@
-// Layihənin Gradle build faylı: pluginlər, asılılıqlar (dependencies), Java 21 və test tapşırıqları burada təyin olunur.
-// integrationTest testləri Docker-siz, daxili PostgreSQL ilə işlədir; dockerIntegrationTest isə Docker tələb edir.
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
@@ -20,13 +18,8 @@ repositories {
     mavenCentral()
 }
 
-// ---------------------------------------------------------------------------
-// Source sets
-//   src/test            -> unit + web-slice tests, no database, no Docker   (task: test)
-//   src/integrationTest -> real PostgreSQL tests                              (tasks below)
-//       integrationTest        : embedded native PostgreSQL 18 (zonky)  -> NO Docker
-//       dockerIntegrationTest  : same tests against a Testcontainers PostgreSQL 18 -> needs Docker
-// ---------------------------------------------------------------------------
+// src/test            -> unit + web-slice tests, no database             (task: test)
+// src/integrationTest -> tests against an embedded PostgreSQL 18 process (task: integrationTest, no Docker needed)
 sourceSets {
     integrationTest {
         compileClasspath += sourceSets.main.output
@@ -51,7 +44,11 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
-    runtimeOnly 'org.postgresql:postgresql'
+    // implementation (not runtimeOnly): GlobalExceptionHandler reads the violated constraint name from PSQLException.
+    implementation 'org.postgresql:postgresql'
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor platform(SpringBootPlugin.BOM_COORDINATES)
+    annotationProcessor 'org.projectlombok:lombok'
 
     testImplementation platform(SpringBootPlugin.BOM_COORDINATES)
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
@@ -60,11 +57,9 @@ dependencies {
 
     integrationTestImplementation platform(SpringBootPlugin.BOM_COORDINATES)
     integrationTestImplementation 'org.awaitility:awaitility'
-    // Docker-free PostgreSQL: real PostgreSQL 18 binaries started as a local process.
+    // Real PostgreSQL 18 binaries started as a local process (no Docker).
     integrationTestImplementation "io.zonky.test:embedded-postgres:${embeddedPostgresVersion}"
     integrationTestImplementation platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:${embeddedPostgresBinariesVersion}")
-    // Docker-based PostgreSQL: only touched when -Dlibrary.test.database=testcontainers (dockerIntegrationTest).
-    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -77,28 +72,18 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-def configureIntegration = { Test task, String database ->
-    task.group = LifecycleBasePlugin.VERIFICATION_GROUP
-    task.testClassesDirs = sourceSets.integrationTest.output.classesDirs
-    task.classpath = sourceSets.integrationTest.runtimeClasspath
-    task.useJUnitPlatform()
-    task.systemProperty('library.test.database', database)
-    task.systemProperty('file.encoding', 'UTF-8')
-    task.shouldRunAfter(tasks.named('test'))
-    task.testLogging {
+def integrationTestTask = tasks.register('integrationTest', Test) {
+    description = 'Integration tests against an embedded PostgreSQL 18 process (no Docker).'
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'file.encoding', 'UTF-8'
+    shouldRunAfter tasks.named('test')
+    testLogging {
         events 'failed'
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-}
-
-def integrationTestTask = tasks.register('integrationTest', Test) {
-    description = 'Integration tests against an embedded native PostgreSQL 18 process (no Docker).'
-    configureIntegration(it, 'embedded')
-}
-
-tasks.register('dockerIntegrationTest', Test) {
-    description = 'Integration tests against a Testcontainers PostgreSQL 18 container (REQUIRES Docker).'
-    configureIntegration(it, 'testcontainers')
 }
 
 // Docker-free local run for Postman/newman: the API on :8080 backed by an embedded PostgreSQL 18 process.
@@ -108,11 +93,9 @@ tasks.register('runLocalEmbeddedApp', JavaExec) {
     description = 'Runs the API on :8080 against an embedded native PostgreSQL 18 (no Docker).'
     classpath = sourceSets.integrationTest.runtimeClasspath
     mainClass = 'az.library.management.support.LocalEmbeddedApp'
-    systemProperty 'library.test.database', 'embedded'
     systemProperty 'file.encoding', 'UTF-8'
 }
 
-// `check` deliberately excludes dockerIntegrationTest so a plain build never contacts Docker.
 tasks.named('check') {
     dependsOn integrationTestTask
 }

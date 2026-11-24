@@ -5,7 +5,7 @@ import az.library.management.model.request.MemberUpdateRequestV1;
 import az.library.management.model.request.TextRules;
 import az.library.management.model.response.MemberResponseV1;
 import az.library.management.model.response.PageResponse;
-import az.library.management.service.MembersService;
+import az.library.management.service.MemberService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -31,24 +31,19 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/**
- * Üzvlərlə bağlı HTTP sorğularını (/api/v1/members) qəbul edən controller: qeydiyyat, axtarış, redaktə,
- * deaktivasiya. Biznes qaydaları MembersService-dədir.
- */
-@Tag(name = "Members", description = "Library members. No authentication: not admin-only.")
+/** HTTP endpoints for members (/api/v1/members): registration, search, edits and deactivation. */
+@Tag(name = "Members", description = "Library members.")
 @RestController
+@RequiredArgsConstructor
 @RequestMapping(path = "/api/v1/members", produces = MediaType.APPLICATION_JSON_VALUE)
 public class MemberControllerV1 {
 
-    private final MembersService memberService;
-
-    public MemberControllerV1(MembersService memberService) {
-        this.memberService = memberService;
-    }
+    private final MemberService memberService;
 
     @Operation(operationId = "createMember", summary = "Register a member",
             description = "Email is stored lower-case and must be unique (case-insensitive).")

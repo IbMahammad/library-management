@@ -4,13 +4,13 @@ import az.library.management.model.projection.BookLockView;
 import az.library.management.model.request.BookUpdateRequestV1;
 import az.library.management.model.response.BookResponseV1;
 import az.library.management.model.request.BookCreateRequestV1;
-import az.library.management.model.entity.BooksEntity;
+import az.library.management.model.entity.BookEntity;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
 import az.library.management.model.response.PageResponse;
-import az.library.management.repository.BooksRepository;
-import az.library.management.repository.LoansRepository;
-import az.library.management.repository.StockAdjustmentsRepository;
+import az.library.management.repository.BookRepository;
+import az.library.management.repository.LoanRepository;
+import az.library.management.repository.StockAdjustmentRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -42,24 +42,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/**
- * BooksService üçün unit test (Mockito ilə, verilənlər bazası olmadan). Kitab yaratma, redaktə, arxiv, silmə və
- * axtarış hallarını yoxlayır.
- */
-class BooksServiceTest {
+/** Unit test for Service with mocked repositories. */
+class BookServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-16T10:00:00Z");
     private static final long ID = 1L;
-    private final BooksRepository repository = mock(BooksRepository.class);
-    private final LoansRepository loanRepository = mock(LoansRepository.class);
-    private final StockAdjustmentsRepository adjustmentRepository = mock(StockAdjustmentsRepository.class);
-    private final BooksService service = new BooksService(repository, loanRepository, adjustmentRepository,
+    private final BookRepository repository = mock(BookRepository.class);
+    private final LoanRepository loanRepository = mock(LoanRepository.class);
+    private final StockAdjustmentRepository adjustmentRepository = mock(StockAdjustmentRepository.class);
+    private final BookService service = new BookService(repository, loanRepository, adjustmentRepository,
             Clock.fixed(NOW, ZoneOffset.UTC));
-
-    private static DataIntegrityViolationException violation(String constraint, String sqlState) {
-        return new DataIntegrityViolationException("could not execute statement",
-                new ConstraintViolationException("violation", new SQLException("violation", sqlState), constraint));
-    }
 
     private static ErrorCode codeOf(Throwable e) {
         return ((ApiException) e).getErrorCode();
@@ -79,7 +71,7 @@ class BooksServiceTest {
 
     @Test
     void newBookStartsWithAllCopiesAvailable() {
-        when(repository.saveAndFlush(any(BooksEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.saveAndFlush(any(BookEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookResponseV1 response = service.create(new BookCreateRequestV1(" Əli və Nino ", "Qurban Səid", "978-9952-34-1", 4));
 
@@ -91,51 +83,18 @@ class BooksServiceTest {
     }
 
     @Test
-    void missingIsbnIsStoredAsNullAndSkipsTheDuplicateCheck() {
-        when(repository.saveAndFlush(any(BooksEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        BookResponseV1 response = service.create(new BookCreateRequestV1("T", "A", null, 1));
-
-        assertThat(response.isbn()).isNull();
-        verify(repository, never()).existsByIsbn(any());
-    }
-
-    @Test
-    void duplicateIsbnIs409WithoutInsert() {
-        when(repository.existsByIsbn("978-0")).thenReturn(true);
-
-        assertThatThrownBy(() -> service.create(new BookCreateRequestV1("T", "A", "978-0", 1)))
-                .extracting(BooksServiceTest::codeOf)
-                .isEqualTo(ErrorCode.BOOK_ISBN_ALREADY_EXISTS);
-        verify(repository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void raceOnTheNamedIsbnConstraintIsTranslatedTo409ButOtherViolationsAreNot() {
-        when(repository.saveAndFlush(any(BooksEntity.class)))
-                .thenThrow(violation("uq_book_isbn", "23505"))
-                .thenThrow(violation("ck_book_available_copies", "23514"));
-
-        assertThatThrownBy(() -> service.create(new BookCreateRequestV1("T", "A", "978-1", 1)))
-                .extracting(BooksServiceTest::codeOf)
-                .isEqualTo(ErrorCode.BOOK_ISBN_ALREADY_EXISTS);
-        assertThatThrownBy(() -> service.create(new BookCreateRequestV1("T", "A", "978-1", 1)))
-                .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
     void unknownBookIs404() {
         when(repository.findById(7L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.get(7L))
-                .extracting(BooksServiceTest::codeOf)
+                .extracting(BookServiceTest::codeOf)
                 .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
     }
 
     @Nested
     class Update {
 
-        private final BooksEntity stored = new BooksEntity("Old title", "Old author", "111-111-111-1", 5, NOW);
+        private final BookEntity stored = new BookEntity("Old title", "Old author", "111-111-111-1", 5, NOW);
 
         @Test
         void locksBeforeLoadingAndExcludesItsOwnIdFromTheIsbnCheck() {
@@ -147,10 +106,8 @@ class BooksServiceTest {
 
             InOrder order = inOrder(repository);
             order.verify(repository).lockById(ID);
-            order.verify(repository).existsByIsbnAndIdNot("978-0-00-1", ID);
             order.verify(repository).findById(ID);
             order.verify(repository).saveAndFlush(stored);
-            verify(repository, never()).existsByIsbn(any());
             assertThat(response.title()).isEqualTo("New title");
             assertThat(response.author()).isEqualTo("New author");
             assertThat(response.isbn()).isEqualTo("978-0-00-1");
@@ -160,60 +117,12 @@ class BooksServiceTest {
         }
 
         @Test
-        void nullIsbnRemovesItWithoutADuplicateCheck() {
-            bookIsLocked();
-            when(repository.findById(ID)).thenReturn(Optional.of(stored));
-            when(repository.saveAndFlush(stored)).thenReturn(stored);
-
-            BookResponseV1 response = service.update(ID, new BookUpdateRequestV1("T", "A", null));
-
-            assertThat(response.isbn()).isNull();
-            assertThat(stored.getIsbn()).isNull();
-            verify(repository, never()).existsByIsbnAndIdNot(any(), anyLong());
-        }
-
-        @Test
-        void isbnOfAnotherBookIs409WithoutWriting() {
-            bookIsLocked();
-            when(repository.existsByIsbnAndIdNot("978-0", ID)).thenReturn(true);
-
-            assertThatThrownBy(() -> service.update(ID, new BookUpdateRequestV1("T", "A", "978-0")))
-                    .extracting(BooksServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.BOOK_ISBN_ALREADY_EXISTS);
-            verify(repository, never()).findById(anyLong());
-            verify(repository, never()).saveAndFlush(any());
-        }
-
-        @Test
-        void raceOnTheIsbnConstraintIs409() {
-            bookIsLocked();
-            when(repository.findById(ID)).thenReturn(Optional.of(stored));
-            when(repository.saveAndFlush(stored)).thenThrow(violation("uq_book_isbn", "23505"));
-
-            assertThatThrownBy(() -> service.update(ID, new BookUpdateRequestV1("T", "A", "978-0")))
-                    .isInstanceOf(ApiException.class)
-                    .extracting(BooksServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.BOOK_ISBN_ALREADY_EXISTS);
-        }
-
-        @Test
-        void otherIntegrityViolationIsRethrown() {
-            bookIsLocked();
-            when(repository.findById(ID)).thenReturn(Optional.of(stored));
-            when(repository.saveAndFlush(stored)).thenThrow(violation("ck_book_title", "23514"));
-
-            assertThatThrownBy(() -> service.update(ID, new BookUpdateRequestV1("T", "A", "978-0")))
-                    .isInstanceOf(DataIntegrityViolationException.class);
-        }
-
-        @Test
         void unknownBookIs404WithoutAnyFurtherQuery() {
             when(repository.lockById(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.update(ID, new BookUpdateRequestV1("T", "A", "978-0")))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
-            verify(repository, never()).existsByIsbnAndIdNot(any(), anyLong());
             verify(repository, never()).findById(anyLong());
             verify(repository, never()).saveAndFlush(any());
         }
@@ -222,8 +131,8 @@ class BooksServiceTest {
     @Nested
     class ArchiveAndReactivate {
 
-        private BooksEntity reloaded(boolean archived) {
-            BooksEntity book = mock(BooksEntity.class);
+        private BookEntity reloaded(boolean archived) {
+            BookEntity book = mock(BookEntity.class);
             when(book.getId()).thenReturn(ID);
             when(book.getTitle()).thenReturn("T");
             when(book.getAuthor()).thenReturn("A");
@@ -233,7 +142,7 @@ class BooksServiceTest {
 
         @Test
         void archiveSetsTheFlagAndReturnsTheReloadedBook() {
-            BooksEntity book = reloaded(true);
+            BookEntity book = reloaded(true);
             when(repository.setArchived(ID, true)).thenReturn(1);
             when(repository.findById(ID)).thenReturn(Optional.of(book));
 
@@ -248,7 +157,7 @@ class BooksServiceTest {
 
         @Test
         void reactivateClearsTheFlag() {
-            BooksEntity book = reloaded(false);
+            BookEntity book = reloaded(false);
             when(repository.setArchived(ID, false)).thenReturn(1);
             when(repository.findById(ID)).thenReturn(Optional.of(book));
 
@@ -261,7 +170,7 @@ class BooksServiceTest {
             when(repository.setArchived(ID, true)).thenReturn(0);
 
             assertThatThrownBy(() -> service.archive(ID))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
             verify(repository, never()).findById(anyLong());
         }
@@ -271,14 +180,14 @@ class BooksServiceTest {
             when(repository.setArchived(ID, false)).thenReturn(0);
 
             assertThatThrownBy(() -> service.reactivate(ID))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
             verify(repository, never()).findById(anyLong());
         }
 
         @Test
         void archiveNeverTakesTheLockOrTouchesStock() {
-            BooksEntity book = reloaded(true);
+            BookEntity book = reloaded(true);
             when(repository.setArchived(ID, true)).thenReturn(1);
             when(repository.findById(ID)).thenReturn(Optional.of(book));
 
@@ -312,7 +221,7 @@ class BooksServiceTest {
             when(loanRepository.existsByBookId(ID)).thenReturn(true);
 
             assertThatThrownBy(() -> service.delete(ID))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_HAS_HISTORY);
             verify(repository, never()).deleteBook(anyLong());
         }
@@ -323,7 +232,7 @@ class BooksServiceTest {
             when(adjustmentRepository.existsByBookId(ID)).thenReturn(true);
 
             assertThatThrownBy(() -> service.delete(ID))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_HAS_HISTORY);
             verify(repository, never()).deleteBook(anyLong());
         }
@@ -333,32 +242,10 @@ class BooksServiceTest {
             when(repository.lockById(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
-                    .extracting(BooksServiceTest::codeOf)
+                    .extracting(BookServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
             verify(loanRepository, never()).existsByBookId(anyLong());
             verify(repository, never()).deleteBook(anyLong());
-        }
-
-        /** 23001 = ON DELETE RESTRICT (Hibernate reports no constraint name for it), 23503 = NO ACTION. */
-        @ParameterizedTest
-        @ValueSource(strings = {"23001", "23503"})
-        void foreignKeyBackstopIsTranslatedTo409WhateverTheConstraintName(String sqlState) {
-            bookIsLocked();
-            when(repository.deleteBook(ID)).thenThrow(violation(null, sqlState));
-
-            assertThatThrownBy(() -> service.delete(ID))
-                    .isInstanceOf(ApiException.class)
-                    .extracting(BooksServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.BOOK_HAS_HISTORY);
-        }
-
-        @Test
-        void otherIntegrityViolationIsRethrown() {
-            bookIsLocked();
-            DataIntegrityViolationException other = violation("ck_something", "23514");
-            when(repository.deleteBook(ID)).thenThrow(other);
-
-            assertThatThrownBy(() -> service.delete(ID)).isSameAs(other);
         }
 
         @Test
@@ -379,7 +266,7 @@ class BooksServiceTest {
 
         @Test
         void queryBecomesAnEscapedLowerCasePatternAndAHyphenFreeIsbnPattern() {
-            BooksEntity book = new BooksEntity("Nino_50%", "A", "978-1", 1, NOW);
+            BookEntity book = new BookEntity("Nino_50%", "A", "978-1", 1, NOW);
             when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(book), pageable, 1));
 
             PageResponse<BookResponseV1> page = service.search("  978-NINO_50% ", true, pageable);

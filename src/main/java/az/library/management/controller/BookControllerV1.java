@@ -7,8 +7,8 @@ import az.library.management.model.request.TextRules;
 import az.library.management.model.response.BookResponseV1;
 import az.library.management.model.response.PageResponse;
 import az.library.management.model.response.StockAdjustmentResponseV1;
-import az.library.management.service.BooksService;
-import az.library.management.service.StockAdjustmentsService;
+import az.library.management.service.BookService;
+import az.library.management.service.StockAdjustmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -34,26 +34,20 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/**
- * Kitablarla bağlı HTTP sorğularını (/api/v1/books) qəbul edən controller: kataloq, axtarış, metadata redaktəsi,
- * arxiv və stok dəyişiklikləri. Biznes qaydaları servislərdədir.
- */
-@Tag(name = "Books", description = "Catalogue, search, archive and stock of books. No authentication: not admin-only.")
+/** HTTP endpoints for books (/api/v1/books): catalogue, search, edits, archive and stock adjustments. */
+@Tag(name = "Books", description = "Catalogue, search, archive and stock of books.")
 @RestController
+@RequiredArgsConstructor
 @RequestMapping(path = "/api/v1/books", produces = MediaType.APPLICATION_JSON_VALUE)
 public class BookControllerV1 {
 
-    private final BooksService bookService;
-    private final StockAdjustmentsService stockService;
-
-    public BookControllerV1(BooksService bookService, StockAdjustmentsService stockService) {
-        this.bookService = bookService;
-        this.stockService = stockService;
-    }
+    private final BookService bookService;
+    private final StockAdjustmentService stockService;
 
     @Operation(operationId = "createBook", summary = "Add a book",
             description = "availableCopies is server-owned and starts equal to totalCopies.")

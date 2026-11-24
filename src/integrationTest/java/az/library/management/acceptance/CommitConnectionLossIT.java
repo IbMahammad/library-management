@@ -78,7 +78,7 @@ class CommitConnectionLossIT extends AbstractAcceptanceIT {
     @Test
     void connectionLostAtReturnCommitIs500AndNothingIsPersisted() {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         LoanRow before = db.loan(loan);
         db.execute(KILL_SELF_FUNCTION);
         db.execute("CREATE CONSTRAINT TRIGGER acceptance_kill_on_loan_update AFTER UPDATE ON loan "

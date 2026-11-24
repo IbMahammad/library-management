@@ -1,8 +1,7 @@
 package az.library.management.controller;
 
-import az.library.management.exceptions.MemberEmailAlreadyExistsException;
-import az.library.management.exceptions.MemberHasHistoryException;
-import az.library.management.exceptions.MemberNotFoundException;
+import az.library.management.exceptions.ErrorCode;
+import az.library.management.exceptions.ApiException;
 import az.library.management.model.request.MemberUpdateRequestV1;
 import az.library.management.model.response.MemberResponseV1;
 import az.library.management.model.response.PageResponse;
@@ -37,9 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Üzvün inzibati əməliyyatları (redaktə, deaktivasiya, silmə, axtarış) üçün web-slice testi: servis mock edilir.
- */
+/** Web-slice test for the member administration endpoints (edit, deactivate, delete, search); services are mocked. */
 class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     private static final Instant CREATED = Instant.parse("2026-11-16T08:30:00Z");
@@ -105,7 +102,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void updateOfUnknownMemberIs404() throws Exception {
-        given(memberService.update(eq(9L), any())).willThrow(new MemberNotFoundException(9L));
+        given(memberService.update(eq(9L), any())).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
 
         MvcResult result = mvc.perform(put("/api/v1/members/9").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\"}"))
@@ -118,7 +115,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void updateWithTakenEmailIs409() throws Exception {
-        given(memberService.update(eq(7L), any())).willThrow(new MemberEmailAlreadyExistsException("a@b.az"));
+        given(memberService.update(eq(7L), any())).willThrow(new ApiException(ErrorCode.MEMBER_EMAIL_ALREADY_EXISTS));
 
         MvcResult result = mvc.perform(put("/api/v1/members/7").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\"}"))
@@ -166,8 +163,8 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"deactivate", "reactivate"})
     void deactivateAndReactivateOfUnknownMemberAre404(String action) throws Exception {
-        given(memberService.deactivate(9L)).willThrow(new MemberNotFoundException(9L));
-        given(memberService.reactivate(9L)).willThrow(new MemberNotFoundException(9L));
+        given(memberService.deactivate(9L)).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
+        given(memberService.reactivate(9L)).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
 
         MvcResult result = mvc.perform(post("/api/v1/members/9/" + action))
                 .andExpect(status().isNotFound())
@@ -200,7 +197,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteOfMemberWithHistoryIs409InBothLanguages() throws Exception {
-        willThrow(new MemberHasHistoryException(7L)).given(memberService).delete(7L);
+        willThrow(new ApiException(ErrorCode.MEMBER_HAS_HISTORY)).given(memberService).delete(7L);
 
         MvcResult result = mvc.perform(delete("/api/v1/members/7"))
                 .andExpect(status().isConflict())
@@ -219,7 +216,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteOfUnknownMemberIs404() throws Exception {
-        willThrow(new MemberNotFoundException(9L)).given(memberService).delete(9L);
+        willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND)).given(memberService).delete(9L);
 
         mvc.perform(delete("/api/v1/members/9"))
                 .andExpect(status().isNotFound())

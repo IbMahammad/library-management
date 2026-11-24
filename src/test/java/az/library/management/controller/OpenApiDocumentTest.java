@@ -2,10 +2,10 @@ package az.library.management.controller;
 
 import az.library.management.config.LocaleConfig;
 import az.library.management.config.OpenApiConfig;
-import az.library.management.service.BooksService;
-import az.library.management.service.LoansService;
-import az.library.management.service.MembersService;
-import az.library.management.service.StockAdjustmentsService;
+import az.library.management.service.BookService;
+import az.library.management.service.LoanService;
+import az.library.management.service.MemberService;
+import az.library.management.service.StockAdjustmentService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
@@ -55,16 +55,16 @@ class OpenApiDocumentTest {
     private MockMvc mvc;
 
     @MockitoBean
-    private BooksService bookService;
+    private BookService bookService;
 
     @MockitoBean
-    private MembersService memberService;
+    private MemberService memberService;
 
     @MockitoBean
-    private LoansService loanService;
+    private LoanService loanService;
 
     @MockitoBean
-    private StockAdjustmentsService stockService;
+    private StockAdjustmentService stockService;
 
     @Test
     void apiDocsDescribeTheContract() throws Exception {

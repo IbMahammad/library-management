@@ -4,9 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 
-/**
- * API-nin üzv haqqında qaytardığı cavab obyekti (DTO).
- */
+/** A member as returned by the API. */
 @Schema(name = "Member")
 public record MemberResponseV1(
         @Schema(description = "Server-assigned id", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)

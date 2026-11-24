@@ -11,10 +11,7 @@ import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Accept-Language başlığına görə dilin (az və ya en) düzgün seçildiyini yoxlayan unit test. Başlıq olmadıqda və ya
- * dəstəklənməyən dil gəldikdə Azərbaycan dilinin seçildiyini təsdiqləyir.
- */
+/** Unit test: the response language (az or en) is chosen from Accept-Language; missing or unsupported values give az. */
 class AcceptLanguageLocaleResolverTest {
 
     @ParameterizedTest(name = "[{0}] -> {1}")

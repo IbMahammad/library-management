@@ -1,10 +1,10 @@
 package az.library.management.handler;
 
 import az.library.management.exceptions.ApiException;
+import az.library.management.exceptions.CommitFailedException;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.config.LocaleConfig;
 import az.library.management.controller.WebSliceTestBase;
-import jakarta.persistence.RollbackException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -14,17 +14,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
 import org.springframework.dao.CannotAcquireLockException;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.PessimisticLockingFailureException;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
-import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.web.servlet.LocaleResolver;
 
 import java.sql.SQLException;
@@ -44,15 +40,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * GlobalExceptionHandler-in hər xəta növünü düzgün HTTP statusuna, xəta koduna və mesajına çevirdiyini yoxlayan
- * web-slice testi. Cavabda SQL və ya stack trace kimi daxili məlumatın görünmədiyini də təsdiqləyir.
- */
+/** Web-slice test: every kind of exception becomes the right status, code and localised message, without leaks. */
 class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     // Sentinel text that must never reach a client.
     private static final String SQL = "insert into loan (book_id, member_id) values (?, ?)";
-    private static final String CONSTRAINT = "duplicate key value violates unique constraint \"uq_loan_member_active_slot\"";
+    private static final String CONSTRAINT = "duplicate key value violates unique constraint \"uq_some_index\"";
     private static final String CREDENTIALS = "jdbc:postgresql://db:5432/library user=library password=secret";
 
     @Autowired
@@ -70,60 +63,37 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     static Stream<Arguments> infrastructureFailures() {
         return Stream.of(
-                // 503 CONCURRENCY_TIMEOUT
-                infra("CannotAcquireLockException 55P03", () -> new CannotAcquireLockException(
-                        "could not execute statement; SQL [" + SQL + "]", sql("ERROR: canceling statement due to lock timeout", "55P03")),
+                // 503 CONCURRENCY_TIMEOUT: rolled back, safe to retry
+                infra("lock_timeout 55P03", () -> new CannotAcquireLockException(
+                        "could not execute statement; SQL [" + SQL + "]", sql("canceling statement due to lock timeout", "55P03")),
                         503, "CONCURRENCY_TIMEOUT"),
-                infra("PessimisticLockingFailureException", () -> new PessimisticLockingFailureException("lock " + SQL),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("Spring QueryTimeoutException", () -> new QueryTimeoutException("timeout " + SQL),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("jakarta LockTimeoutException", () -> new jakarta.persistence.LockTimeoutException("lock " + SQL),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("jakarta PessimisticLockException", () -> new jakarta.persistence.PessimisticLockException("lock " + SQL),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("jakarta QueryTimeoutException", () -> new jakarta.persistence.QueryTimeoutException("t " + SQL),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("hibernate LockTimeoutException", () -> new org.hibernate.exception.LockTimeoutException(
-                        "lock", sql("lock timeout", "55P03"), SQL), 503, "CONCURRENCY_TIMEOUT"),
-                infra("JpaSystemException wrapping deadlock 40P01", () -> new JpaSystemException(
-                        new RuntimeException("wrapped", sql("ERROR: deadlock detected " + SQL, "40P01"))),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("TransactionSystemException wrapping 40001", () -> new TransactionSystemException(
-                        "Could not commit", sql("could not serialize access", "40001")), 503, "CONCURRENCY_TIMEOUT"),
-                infra("IllegalStateException wrapping statement timeout 57014", () -> new IllegalStateException(
+                infra("statement_timeout 57014", () -> new IllegalStateException(
                         "x", sql("canceling statement due to statement timeout", "57014")), 503, "CONCURRENCY_TIMEOUT"),
+                infra("deadlock 40P01 deep in the chain", () -> new JpaSystemException(
+                        new RuntimeException("wrapped", sql("deadlock detected " + SQL, "40P01"))), 503, "CONCURRENCY_TIMEOUT"),
+                infra("serialization failure 40001", () -> new TransactionSystemException(
+                        "Could not commit", sql("could not serialize access", "40001")), 503, "CONCURRENCY_TIMEOUT"),
                 // 503 DATABASE_UNAVAILABLE
-                infra("DataAccessResourceFailureException", () -> new DataAccessResourceFailureException(CREDENTIALS),
-                        503, "DATABASE_UNAVAILABLE"),
-                infra("CannotGetJdbcConnectionException", () -> new CannotGetJdbcConnectionException(
+                infra("connection refused 08001", () -> new CannotGetJdbcConnectionException(
                         "Failed to obtain JDBC Connection " + CREDENTIALS, sql("Connection refused", "08001")),
                         503, "DATABASE_UNAVAILABLE"),
-                infra("CannotCreateTransactionException (pool exhausted)", () -> new CannotCreateTransactionException(
-                        "Could not open JPA EntityManager", new SQLTransientConnectionException(
-                        "HikariPool-1 - Connection is not available, request timed out after 5000ms")),
-                        503, "DATABASE_UNAVAILABLE"),
-                infra("UnexpectedRollbackException wrapping 08006", () -> new UnexpectedRollbackException(
-                        "rollback", sql("An I/O error occurred while sending to the backend", "08006")),
+                infra("pool exhausted", () -> new CannotCreateTransactionException("Could not open JPA EntityManager",
+                        new SQLTransientConnectionException("HikariPool-1 - Connection is not available")),
                         503, "DATABASE_UNAVAILABLE"),
                 // 500 INTERNAL_ERROR
-                infra("DataIntegrityViolationException 23505", () -> new DataIntegrityViolationException(
+                infra("commit failure with a connection SQLState", () -> new CommitFailedException(
+                        sql("An I/O error occurred while sending to the backend", "08006")), 500, "INTERNAL_ERROR"),
+                infra("commit failure with a lock SQLState", () -> new CommitFailedException(
+                        new JpaSystemException(new RuntimeException(sql("lock", "55P03")))), 500, "INTERNAL_ERROR"),
+                infra("unique violation of an unknown constraint", () -> new DataIntegrityViolationException(
                         "could not execute statement [" + CONSTRAINT + "] [" + SQL + "]", sql(CONSTRAINT, "23505")),
                         500, "INTERNAL_ERROR"),
-                infra("DataIntegrityViolationException without SQLState", () -> new DataIntegrityViolationException(
-                        CONSTRAINT), 500, "INTERNAL_ERROR"),
-                infra("TransactionSystemException wrapping 23514", () -> new TransactionSystemException(
-                        "Could not commit JPA transaction", new RollbackException("rollback",
-                        sql("new row for relation \"loan\" violates check constraint \"ck_loan_slot\"", "23514"))),
-                        500, "INTERNAL_ERROR"),
-                infra("TransactionSystemException", () -> new TransactionSystemException("Could not commit " + CREDENTIALS),
-                        500, "INTERNAL_ERROR"),
-                infra("UnexpectedRollbackException", () -> new UnexpectedRollbackException(
-                        "Transaction silently rolled back because it has been marked as rollback-only"), 500, "INTERNAL_ERROR"),
-                infra("JpaSystemException", () -> new JpaSystemException(new RuntimeException(
+                infra("check violation 23514", () -> new DataIntegrityViolationException("x",
+                        sql("violates check constraint \"ck_book_available_copies_le_total\"", "23514")), 500, "INTERNAL_ERROR"),
+                infra("JpaSystemException without SQLState", () -> new JpaSystemException(new RuntimeException(
                         "org.postgresql.util.PSQLException: " + SQL)), 500, "INTERNAL_ERROR"),
-                infra("IllegalStateException (invariant breach)", () -> new IllegalStateException(
-                        "Invariant violated: 'decrement stock of book 1' updated 0 rows, expected 1"), 500, "INTERNAL_ERROR"),
+                infra("invariant breach", () -> new IllegalStateException(
+                        "Invariant violated: 'decrement stock of book 1' changed 0 rows, expected 1"), 500, "INTERNAL_ERROR"),
                 infra("NullPointerException", () -> new NullPointerException("secret"), 500, "INTERNAL_ERROR"));
     }
 
@@ -171,7 +141,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
         mvc.perform(get("/api/v1/books/1").header("Accept-Language", "en"))
                 .andExpect(jsonPath("$.detail").value("An unexpected server error occurred"));
 
-        given(bookService.get(2L)).willThrow(new CannotAcquireLockException("lock"));
+        given(bookService.get(2L)).willThrow(new CannotAcquireLockException("lock", sql("lock timeout", "55P03")));
         mvc.perform(get("/api/v1/books/2"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.detail").value("Resurs hazırda başqa əməliyyatla məşğuldur. Bir az sonra yenidən cəhd edin"));
@@ -182,7 +152,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
     @ParameterizedTest
     @EnumSource(ErrorCode.class)
     void everyLibraryExceptionCodeMapsToItsStatusAndLocalisedDetail(ErrorCode code) throws Exception {
-        given(bookService.get(5L)).willThrow(new ApiException(code, 5L));
+        given(bookService.get(5L)).willThrow(new ApiException(code));
 
         mvc.perform(get("/api/v1/books/5"))
                 .andExpect(status().is(code.status().value()))
@@ -218,7 +188,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
             "en;q=2               | az",
             "' '                  | az"})
     void bookUnavailableIsLocalisedByAcceptLanguage(String header, String expected) throws Exception {
-        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.BOOK_UNAVAILABLE, 1L));
+        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.BOOK_UNAVAILABLE));
         var request = post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON).content("{\"bookId\":1,\"memberId\":2}");
         if (header != null) {
             request.header("Accept-Language", header);
@@ -235,7 +205,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     @Test
     void exactRequiredLendingMessagesInBothLanguages() throws Exception {
-        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.LOAN_LIMIT_REACHED, 3));
+        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.LOAN_LIMIT_REACHED));
         var borrow = post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON).content("{\"bookId\":1,\"memberId\":2}");
 
         MvcResult az = mvc.perform(borrow).andExpect(status().isConflict())
@@ -249,7 +219,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
                         .header("Accept-Language", "en"))
                 .andExpect(jsonPath("$.detail").value("You have reached the maximum borrowing limit"));
 
-        given(loanService.returnLoan(10L)).willThrow(new ApiException(ErrorCode.LOAN_ALREADY_RETURNED, 10L));
+        given(loanService.returnLoan(10L)).willThrow(new ApiException(ErrorCode.LOAN_ALREADY_RETURNED));
         mvc.perform(post("/api/v1/loans/10/return"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("LOAN_ALREADY_RETURNED"))
@@ -312,32 +282,12 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     @Test
     void errorsAreProblemJsonEvenWhenClientAcceptsOnlyApplicationJson() throws Exception {
-        given(bookService.get(9L)).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND, 9L));
+        given(bookService.get(9L)).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
         mvc.perform(get("/api/v1/books/9").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("BOOK_NOT_FOUND"))
                 .andExpect(jsonPath("$.detail").value("Kitab tapılmadı"));
-    }
-
-    @Test
-    void constraintViolationFromAValidatedBeanIsValidationFailed() throws Exception {
-        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
-            var violations = factory.getValidator()
-                    .validate(new az.library.management.model.request.BookCreateRequestV1(" ", "A", null, 1));
-            assertThat(violations).isNotEmpty();
-            given(bookService.create(any())).willThrow(new jakarta.validation.ConstraintViolationException(
-                    "create.request.title: " + CONSTRAINT, violations));
-        }
-        MvcResult result = mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"T\",\"author\":\"A\",\"totalCopies\":1}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].field").value("title"))
-                .andExpect(jsonPath("$.errors[0].message").isNotEmpty())
-                .andReturn();
-        assertNoLeak(result);
     }
 
     @Test

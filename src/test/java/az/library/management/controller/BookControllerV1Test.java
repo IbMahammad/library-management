@@ -34,10 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * BookControllerV1 üçün web-slice testi: servis mock edilir, verilənlər bazası istifadə olunmur. Validasiya, HTTP
- * status kodları və JSON cavabları yoxlanılır.
- */
+/** Web-slice test for BookControllerV1 (validation, status codes, JSON); services are mocked. */
 class BookControllerV1Test extends WebSliceTestBase {
 
     private static final BookResponseV1 BOOK = new BookResponseV1(1L, "Əli və Nino", "Qurban Səid", "978-9952-34-123-4",

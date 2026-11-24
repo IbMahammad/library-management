@@ -1,10 +1,10 @@
 package az.library.management.controller;
 
 import az.library.management.config.LocaleConfig;
-import az.library.management.service.BooksService;
-import az.library.management.service.LoansService;
-import az.library.management.service.MembersService;
-import az.library.management.service.StockAdjustmentsService;
+import az.library.management.service.BookService;
+import az.library.management.service.LoanService;
+import az.library.management.service.MemberService;
+import az.library.management.service.StockAdjustmentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -36,16 +36,16 @@ public abstract class WebSliceTestBase {
     protected MockMvc mvc;
 
     @MockitoBean
-    protected BooksService bookService;
+    protected BookService bookService;
 
     @MockitoBean
-    protected MembersService memberService;
+    protected MemberService memberService;
 
     @MockitoBean
-    protected LoansService loanService;
+    protected LoanService loanService;
 
     @MockitoBean
-    protected StockAdjustmentsService stockService;
+    protected StockAdjustmentService stockService;
 
     protected static String body(MvcResult result) throws Exception {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);

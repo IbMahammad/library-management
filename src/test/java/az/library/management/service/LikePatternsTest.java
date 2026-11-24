@@ -7,7 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** LikePatterns üçün unit test: axtarış mətnindən LIKE nümunəsinin qurulması. */
+/** Unit test for LikePatterns: building the LIKE pattern from the search text. */
 class LikePatternsTest {
 
     @ParameterizedTest

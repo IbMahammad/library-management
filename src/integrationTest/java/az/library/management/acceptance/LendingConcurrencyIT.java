@@ -74,8 +74,8 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
         List<Response> responses;
         try (LockBlocker blocker = new LockBlocker(DATABASE).lockBook(book); Workers workers = new Workers(6)) {
             blocker.execute("UPDATE book SET available_copies = available_copies - 1 WHERE id = ?", book);
-            blocker.execute("INSERT INTO loan (book_id, member_id, status, active_slot, borrow_date) "
-                    + "VALUES (?, ?, 'ACTIVE', 1, ?)", book, holder, Date.valueOf(LocalDate.of(2026, 1, 1)));
+            blocker.execute("INSERT INTO loan (book_id, member_id, status, borrow_date) "
+                    + "VALUES (?, ?, 'ACTIVE', ?)", book, holder, Date.valueOf(LocalDate.of(2026, 1, 1)));
             List<Future<Response>> futures = new ArrayList<>();
             for (long member : members) {
                 futures.add(workers.submit(() -> api.borrow(book, member)));
@@ -127,8 +127,8 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     @Test
     void memberWithTwoActiveLoansRacesForTwoBooks() throws Exception {
         long member = db.member();
-        db.activeLoan(db.book(1), member, 1);
-        db.activeLoan(db.book(1), member, 2);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
         long bookA = db.book(2);
         long bookB = db.book(2);
 
@@ -149,10 +149,9 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
         assertThat(db.countActiveLoans(member)).isEqualTo(3);
         long winningBook = winner.json().path("bookId").asLong();
         long losingBook = winningBook == bookA ? bookB : bookA;
-        // The new loan belongs to the winning book and takes the only free slot (3).
+        // The new loan belongs to the winning book.
         assertThat(db.loan(winner.id())).satisfies(row -> {
             assertThat(row.bookId()).isEqualTo(winningBook);
-            assertThat(row.activeSlot()).isEqualTo(3);
             assertThat(row.status()).isEqualTo("ACTIVE");
         });
         assertThat(db.availableCopies(winningBook)).isEqualTo(1);
@@ -163,8 +162,8 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     @Test
     void manyParkedBorrowsOfOneMemberYieldExactlyOneLoan() throws Exception {
         long member = db.member();
-        db.activeLoan(db.book(1), member, 1);
-        db.activeLoan(db.book(1), member, 2);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
         List<Long> books = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             books.add(db.book(1));
@@ -193,7 +192,7 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     @Test
     void twoConcurrentReturnsOfTheSameLoan() throws Exception {
         long book = db.book(2);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         clock.setInstant(java.time.Instant.parse("2026-11-16T08:00:00Z"));
 
         List<Response> responses;
@@ -225,7 +224,7 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     @Test
     void parkedReturnsSeeTheCommittedReturnOfAnotherTransaction() throws Exception {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
 
         List<Response> responses;
         try (LockBlocker blocker = new LockBlocker(DATABASE).lockLoan(loan); Workers workers = new Workers(4)) {
@@ -249,7 +248,7 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     @Test
     void borrowAndReturnOfAnEmptyBookDoNotDeadlock() throws Exception {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         long borrower = db.member();
 
         Response returned;
@@ -279,9 +278,9 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
     void borrowDoesNotWaitOnAnUncommittedReturnOfTheSameMember() throws Exception {
         long member = db.member();
         long bookOfL = db.book(1);
-        db.activeLoan(db.book(1), member, 1);
-        long loanL = db.activeLoan(bookOfL, member, 2);
-        db.activeLoan(db.book(1), member, 3);
+        db.activeLoan(db.book(1), member);
+        long loanL = db.activeLoan(bookOfL, member);
+        db.activeLoan(db.book(1), member);
         long other = db.book(1);
 
         Response returned;

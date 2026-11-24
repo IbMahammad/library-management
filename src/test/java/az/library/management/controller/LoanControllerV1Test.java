@@ -1,7 +1,7 @@
 package az.library.management.controller;
 
-import az.library.management.exceptions.BookArchivedException;
-import az.library.management.exceptions.MemberInactiveException;
+import az.library.management.exceptions.ErrorCode;
+import az.library.management.exceptions.ApiException;
 import az.library.management.model.request.LoanCreateRequestV1;
 import az.library.management.model.response.LoanResponseV1;
 import az.library.management.model.response.PageResponse;
@@ -32,10 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * LoanControllerV1 üçün web-slice testi: servis mock edilir, verilənlər bazası istifadə olunmur. Götürmə və
- * qaytarma sorğularının validasiyası, status kodları və JSON cavabları yoxlanılır.
- */
+/** Web-slice test for LoanControllerV1 (borrow/return validation, status codes, JSON); services are mocked. */
 class LoanControllerV1Test extends WebSliceTestBase {
 
     private static final LoanResponseV1 ACTIVE = new LoanResponseV1(10L, 1L, 2L, LoanStatus.ACTIVE,
@@ -166,7 +163,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
 
     @Test
     void borrowOfArchivedBookIs409InAzerbaijaniByDefault() throws Exception {
-        given(loanService.borrow(any())).willThrow(new BookArchivedException(1L));
+        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.BOOK_ARCHIVED));
 
         var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
@@ -185,7 +182,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
 
     @Test
     void borrowOfArchivedBookIsLocalisedInEnglish() throws Exception {
-        given(loanService.borrow(any())).willThrow(new BookArchivedException(1L));
+        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.BOOK_ARCHIVED));
 
         mvc.perform(post("/api/v1/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
@@ -197,7 +194,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
 
     @Test
     void borrowByInactiveMemberIs409InBothLanguages() throws Exception {
-        given(loanService.borrow(any())).willThrow(new MemberInactiveException(2L));
+        given(loanService.borrow(any())).willThrow(new ApiException(ErrorCode.MEMBER_INACTIVE));
 
         var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))

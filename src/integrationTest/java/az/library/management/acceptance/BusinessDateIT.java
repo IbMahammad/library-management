@@ -38,8 +38,8 @@ class BusinessDateIT extends AbstractAcceptanceIT {
     @Test
     void returnDateFollowsTheBakuCalendarDay() {
         long book = db.book(2);
-        long first = db.activeLoan(book, db.member(), 1);
-        long second = db.activeLoan(book, db.member(), 1);
+        long first = db.activeLoan(book, db.member());
+        long second = db.activeLoan(book, db.member());
 
         clock.setInstant(LAST_SECOND_OF_MARCH_10_IN_BAKU);
         Response r1 = api.returnLoan(first);

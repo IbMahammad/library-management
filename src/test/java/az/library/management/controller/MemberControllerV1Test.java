@@ -23,10 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * MemberControllerV1 üçün web-slice testi: servis mock edilir, verilənlər bazası istifadə olunmur. Validasiya,
- * HTTP status kodları və JSON cavabları yoxlanılır.
- */
+/** Web-slice test for MemberControllerV1 (validation, status codes, JSON); services are mocked. */
 class MemberControllerV1Test extends WebSliceTestBase {
 
     private static final MemberResponseV1 MEMBER = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az", true,

@@ -4,7 +4,7 @@ import az.library.management.model.enums.LoanStatus;
 import az.library.management.model.request.LoanCreateRequestV1;
 import az.library.management.model.response.LoanResponseV1;
 import az.library.management.model.response.PageResponse;
-import az.library.management.service.LoansService;
+import az.library.management.service.LoanService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -24,24 +24,19 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/**
- * Kitabın götürülməsi və qaytarılması üçün HTTP sorğularını (/api/v1/loans) qəbul edən controller. Biznes
- * qaydalarını LoansService yerinə yetirir; controller sorğunu ötürür və cavabı qaytarır.
- */
+/** HTTP endpoints for borrowing and returning books (/api/v1/loans). Business rules live in LoanService. */
 @Tag(name = "Loans", description = "Borrowing and returning books")
 @RestController
+@RequiredArgsConstructor
 @RequestMapping(path = "/api/v1/loans", produces = MediaType.APPLICATION_JSON_VALUE)
 public class LoanControllerV1 {
 
-    private final LoansService loanService;
-
-    public LoanControllerV1(LoansService loanService) {
-        this.loanService = loanService;
-    }
+    private final LoanService loanService;
 
     @Operation(operationId = "borrowBook", summary = "Borrow a book",
             description = "Creates an ACTIVE loan with borrowDate = today (Asia/Baku) and takes one copy off the shelf. "

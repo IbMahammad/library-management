@@ -127,8 +127,8 @@ public final class Db {
         }
     }
 
-    /** ACTIVE loan in {@code slot}, committed together with the matching stock decrement (one transaction). */
-    public long activeLoan(long bookId, long memberId, int slot) {
+    /** ACTIVE loan, committed together with the matching stock decrement (one transaction). */
+    public long activeLoan(long bookId, long memberId) {
         try (Connection c = connection()) {
             c.setAutoCommit(false);
             long id;
@@ -137,12 +137,11 @@ public final class Db {
                 ps.setLong(1, bookId);
                 assertThat(ps.executeUpdate()).as("fixture: book %d has a copy to lend", bookId).isEqualTo(1);
             }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO loan (book_id, member_id, status, active_slot, "
-                    + "borrow_date) VALUES (?, ?, 'ACTIVE', ?, ?) RETURNING id")) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO loan (book_id, member_id, status, borrow_date) "
+                    + "VALUES (?, ?, 'ACTIVE', ?) RETURNING id")) {
                 ps.setLong(1, bookId);
                 ps.setLong(2, memberId);
-                ps.setInt(3, slot);
-                ps.setDate(4, Date.valueOf(OLD_BORROW_DATE));
+                ps.setDate(3, Date.valueOf(OLD_BORROW_DATE));
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
                     id = rs.getLong(1);
@@ -156,10 +155,10 @@ public final class Db {
     }
 
     /** RETURNED loan (history only; does not touch stock). */
-    public long returnedLoan(long bookId, long memberId, int slot) {
-        return queryLong("INSERT INTO loan (book_id, member_id, status, active_slot, borrow_date, return_date) "
-                        + "VALUES (?, ?, 'RETURNED', ?, ?, ?) RETURNING id",
-                bookId, memberId, slot, Date.valueOf(OLD_BORROW_DATE), Date.valueOf(OLD_BORROW_DATE.plusDays(7)));
+    public long returnedLoan(long bookId, long memberId) {
+        return queryLong("INSERT INTO loan (book_id, member_id, status, borrow_date, return_date) "
+                        + "VALUES (?, ?, 'RETURNED', ?, ?) RETURNING id",
+                bookId, memberId, Date.valueOf(OLD_BORROW_DATE), Date.valueOf(OLD_BORROW_DATE.plusDays(7)));
     }
 
     // ------------------------------------------------------------------------------------------ reads (fresh tx)
@@ -167,7 +166,7 @@ public final class Db {
     public record BookRow(long id, int totalCopies, int availableCopies) {
     }
 
-    public record LoanRow(long id, long bookId, long memberId, String status, int activeSlot,
+    public record LoanRow(long id, long bookId, long memberId, String status,
                           LocalDate borrowDate, LocalDate returnDate) {
     }
 
@@ -258,11 +257,11 @@ public final class Db {
     }
 
     public List<LoanRow> loans() {
-        return loans("SELECT id, book_id, member_id, status, active_slot, borrow_date, return_date FROM loan ORDER BY id");
+        return loans("SELECT id, book_id, member_id, status, borrow_date, return_date FROM loan ORDER BY id");
     }
 
     public LoanRow loan(long id) {
-        List<LoanRow> rows = loans("SELECT id, book_id, member_id, status, active_slot, borrow_date, return_date "
+        List<LoanRow> rows = loans("SELECT id, book_id, member_id, status, borrow_date, return_date "
                 + "FROM loan WHERE id = " + id);
         return rows.isEmpty() ? null : rows.getFirst();
     }
@@ -271,9 +270,9 @@ public final class Db {
         try (Connection c = connection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             List<LoanRow> rows = new ArrayList<>();
             while (rs.next()) {
-                Date returned = rs.getDate(7);
-                rows.add(new LoanRow(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4), rs.getInt(5),
-                        rs.getDate(6).toLocalDate(), returned == null ? null : returned.toLocalDate()));
+                Date returned = rs.getDate(6);
+                rows.add(new LoanRow(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4),
+                        rs.getDate(5).toLocalDate(), returned == null ? null : returned.toLocalDate()));
             }
             return rows;
         } catch (SQLException e) {
@@ -301,7 +300,6 @@ public final class Db {
      *   <li>every book: available_copies = total_copies - count(ACTIVE loans of the book);</li>
      *   <li>no member has more than 3 ACTIVE loans;</li>
      *   <li>status = ACTIVE exactly when return_date is null;</li>
-     *   <li>no two ACTIVE loans of one member share a slot;</li>
      *   <li>every book: 0 &lt;= available_copies &lt;= total_copies;</li>
      *   <li>the stock-adjustment history is a consistent chain: each entry's total_copies_after is the previous
      *       entry's plus/minus its copies, the newest entry's total_copies_after equals the book's total_copies (only
@@ -324,10 +322,6 @@ public final class Db {
                 SELECT 'loan ' || id || ': status=' || status || ' return_date=' || coalesce(return_date::text, 'null')
                 FROM loan WHERE (status = 'ACTIVE') <> (return_date IS NULL)
                 """)).as("ACTIVE <=> return_date IS NULL").isEmpty();
-        assertThat(queryStrings("""
-                SELECT 'member ' || member_id || ' slot ' || active_slot
-                FROM loan WHERE status = 'ACTIVE' GROUP BY member_id, active_slot HAVING count(*) > 1
-                """)).as("distinct active slots per member").isEmpty();
         assertThat(queryStrings("""
                 SELECT 'book ' || id || ': total=' || total_copies || ' available=' || available_copies
                 FROM book WHERE NOT (0 <= available_copies AND available_copies <= total_copies)

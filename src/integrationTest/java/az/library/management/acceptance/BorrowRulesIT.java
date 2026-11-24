@@ -48,7 +48,6 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         LoanRow row = db.loan(borrowed.id());
         assertThat(row.status()).isEqualTo("ACTIVE");
         assertThat(row.returnDate()).isNull();
-        assertThat(row.activeSlot()).isEqualTo(1);
         assertThat(db.availableCopies(book)).isEqualTo(1);
         assertThat(api.getBook(book).json().path("availableCopies").asInt()).isEqualTo(1);
     }
@@ -57,7 +56,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
     void zeroAvailableCopiesIsRejectedWithExactStockMessageAndChangesNothing() {
         long book = db.book(1);
         long holder = db.member();
-        db.activeLoan(book, holder, 1);
+        db.activeLoan(book, holder);
         long member = db.member();
         long loansBefore = db.countLoans();
 
@@ -74,18 +73,17 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long member = db.member();
         long history = db.book(5);
         // several RETURNED loans (history) + two ACTIVE loans
-        db.returnedLoan(history, member, 1);
-        db.returnedLoan(history, member, 2);
-        db.returnedLoan(history, member, 3);
-        db.returnedLoan(history, member, 1);
-        db.activeLoan(db.book(1), member, 1);
-        db.activeLoan(db.book(1), member, 2);
+        db.returnedLoan(history, member);
+        db.returnedLoan(history, member);
+        db.returnedLoan(history, member);
+        db.returnedLoan(history, member);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
         long third = db.book(1);
         long fourth = db.book(4);
 
         Response ok = api.borrow(third, member);
         assertThat(ok.status()).as("%s", ok).isEqualTo(201);
-        assertThat(db.loan(ok.id()).activeSlot()).isEqualTo(3);
         assertThat(db.availableCopies(third)).isZero();
 
         long loansBefore = db.countLoans();
@@ -100,11 +98,11 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
     @Test
     void whenBothRulesFailTheStockErrorWins() {
         long member = db.member();
-        db.activeLoan(db.book(1), member, 1);
-        db.activeLoan(db.book(1), member, 2);
-        db.activeLoan(db.book(1), member, 3);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
         long empty = db.book(1);
-        db.activeLoan(empty, db.member(), 1);
+        db.activeLoan(empty, db.member());
         long loansBefore = db.countLoans();
 
         Response response = api.borrow(empty, member);
@@ -115,12 +113,12 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
     }
 
     @Test
-    void returnFreesASlotSoAMemberAtTheLimitCanBorrowAgain() {
+    void returnLowersTheActiveCountSoAMemberAtTheLimitCanBorrowAgain() {
         long member = db.member();
         long first = db.book(1);
-        long loan1 = db.activeLoan(first, member, 1);
-        db.activeLoan(db.book(1), member, 2);
-        db.activeLoan(db.book(1), member, 3);
+        long loan1 = db.activeLoan(first, member);
+        db.activeLoan(db.book(1), member);
+        db.activeLoan(db.book(1), member);
         long next = db.book(1);
 
         assertProblem(api.borrow(next, member), 409, "LOAN_LIMIT_REACHED", LOAN_LIMIT_REACHED_AZ);
@@ -135,7 +133,6 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
 
         Response again = api.borrow(next, member);
         assertThat(again.status()).as("%s", again).isEqualTo(201);
-        assertThat(db.loan(again.id()).activeSlot()).as("the freed slot is reused").isEqualTo(1);
         assertThat(db.countActiveLoans(member)).isEqualTo(3);
         assertThat(db.availableCopies(next)).isZero();
     }
@@ -143,16 +140,16 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
     @Test
     void returnTwiceIsRejectedAndKeepsTheFirstReturn() {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         LoanRow before = db.loan(loan);
         clock.setInstant(java.time.Instant.parse("2030-01-15T08:00:00Z")); // 12:00 in Baku
 
         Response first = api.returnLoan(loan);
         assertThat(first.status()).as("%s", first).isEqualTo(200);
         LoanRow afterFirst = db.loan(loan);
-        // Only status and return date change; the loan's history (book, member, slot, borrow date) is kept.
+        // Only status and return date change; the loan's history (book, member, borrow date) is kept.
         assertThat(afterFirst).isEqualTo(new LoanRow(loan, before.bookId(), before.memberId(), "RETURNED",
-                before.activeSlot(), before.borrowDate(), java.time.LocalDate.of(2030, 1, 15)));
+                before.borrowDate(), java.time.LocalDate.of(2030, 1, 15)));
 
         Response second = api.returnLoan(loan);
         assertProblem(second, 409, "LOAN_ALREADY_RETURNED", LOAN_ALREADY_RETURNED_AZ);
@@ -164,7 +161,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
     @Test
     void returnIgnoresAClientSuppliedReturnDate() {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         clock.setInstant(java.time.Instant.parse("2030-01-15T08:00:00Z"));
 
         Response response = api.post("/api/v1/loans/" + loan + "/return", "{\"returnDate\":\"2000-01-01\"}");
@@ -195,9 +192,9 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long member = db.member();
         long other = db.member();
         long book = db.book(5);
-        long active = db.activeLoan(book, member, 1);
-        long returned = db.returnedLoan(book, member, 2);
-        db.activeLoan(book, other, 1);
+        long active = db.activeLoan(book, member);
+        long returned = db.returnedLoan(book, member);
+        db.activeLoan(book, other);
 
         Response all = api.get("/api/v1/loans?memberId=" + member);
         assertThat(all.status()).isEqualTo(200);

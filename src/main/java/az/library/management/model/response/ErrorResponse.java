@@ -5,7 +5,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import org.springframework.http.HttpStatus;
+
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -49,5 +52,13 @@ public record ErrorResponse(
             String field,
             @Schema(description = "Localised reason", example = "Ən azı 1 olmalıdır")
             String message) {
+    }
+
+    /** A problem body for {@code code}; {@code detail} falls back to the code when no message was found. */
+    public static ErrorResponse of(ErrorCode code, String path, String detail, List<FieldViolation> errors) {
+        HttpStatus status = code.status();
+        return new ErrorResponse("urn:library:error:" + code.name(), status.getReasonPhrase(), status.value(),
+                detail != null ? detail : code.name(), path, code.name(), Instant.now().truncatedTo(ChronoUnit.MILLIS),
+                errors);
     }
 }

@@ -60,7 +60,7 @@ class LockTimeoutIT extends AbstractAcceptanceIT {
     @Test
     void returnBlockedOnTheBookRowTimesOutWith503AndChangesNothing() {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         LoanRow before = db.loan(loan);
 
         try (AppInstance shortTimeout = AppInstance.start("--library.db.lock-timeout=300ms");

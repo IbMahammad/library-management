@@ -42,15 +42,13 @@ public final class LocalEmbeddedApp {
         ConfigurableApplicationContext context = new SpringApplicationBuilder(Application.class)
                 .run(appArgs.toArray(String[]::new));
         System.out.println("LocalEmbeddedApp READY on port " + context.getEnvironment().getProperty("local.server.port")
-                + " (" + database.description() + "); create " + stopFile.toAbsolutePath() + " to stop");
+                + "; create " + stopFile.toAbsolutePath() + " to stop");
 
         while (!Files.exists(stopFile) && context.isActive()) {
             Thread.sleep(500); // polling a stop file in a dev launcher, not test synchronisation
         }
         context.close();
-        if (database instanceof EmbeddedPostgresDatabase embedded) {
-            embedded.stop();
-        }
+        database.stop();
         Files.deleteIfExists(stopFile);
         System.out.println("LocalEmbeddedApp STOPPED");
         System.exit(0);

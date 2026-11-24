@@ -39,8 +39,8 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void editingBookMetadataKeepsStockAndTheArchivedFlag() {
         long book = db.book("Old title", "Old author", ISBN_A, 5, 5, true);
-        db.activeLoan(book, db.member(), 1);
-        db.activeLoan(book, db.member(), 1);
+        db.activeLoan(book, db.member());
+        db.activeLoan(book, db.member());
 
         Response response = api.updateBook(book, "  New title  ", " New author ", ISBN_B);
 
@@ -125,7 +125,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void archivedBookCannotBeBorrowedButItsLoanCanBeReturned() {
         long book = db.book(2);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         long borrower = db.member();
 
         Response archived = api.archiveBook(book);
@@ -178,13 +178,13 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void bookArchivedIsCheckedBeforeStockAndBeforeTheMemberLimit() {
         long emptyArchived = db.book(1);
-        db.activeLoan(emptyArchived, db.member(), 1);
+        db.activeLoan(emptyArchived, db.member());
         db.execute("UPDATE book SET archived = true WHERE id = " + emptyArchived);
         assertProblem(api.borrow(emptyArchived, db.member()), 409, "BOOK_ARCHIVED", BOOK_ARCHIVED_AZ);
 
         long atLimit = db.member();
-        for (int slot = 1; slot <= 3; slot++) {
-            db.activeLoan(db.book(1), atLimit, slot);
+        for (int i = 0; i < 3; i++) {
+            db.activeLoan(db.book(1), atLimit);
         }
         assertProblem(api.borrow(db.archivedBook(3), atLimit), 409, "BOOK_ARCHIVED", BOOK_ARCHIVED_AZ);
         assertThat(db.countActiveLoans(atLimit)).isEqualTo(3);
@@ -242,7 +242,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     void inactiveMemberCannotBorrowButCanReturnAndReactivationRestoresBorrowing() {
         long member = db.member();
         long book = db.book(3);
-        long loan = db.activeLoan(book, member, 1);
+        long loan = db.activeLoan(book, member);
 
         Response deactivated = api.deactivateMember(member);
         assertThat(deactivated.status()).as("%s", deactivated).isEqualTo(200);
@@ -294,7 +294,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void addAndWithdrawChangeBothColumnsAndRecordTheHistory() {
         long book = db.book(5);
-        db.activeLoan(book, db.member(), 1); // 1 copy on loan: total 5, available 4
+        db.activeLoan(book, db.member()); // 1 copy on loan: total 5, available 4
         Instant addedAt = Instant.parse("2026-11-22T08:30:00Z");
         clock.setInstant(addedAt);
 
@@ -333,8 +333,8 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void borrowedCopiesCannotBeWithdrawn() {
         long book = db.book(3);
-        db.activeLoan(book, db.member(), 1);
-        db.activeLoan(book, db.member(), 1); // available 1
+        db.activeLoan(book, db.member());
+        db.activeLoan(book, db.member()); // available 1
 
         assertProblem(api.adjustStock(book, "WITHDRAW", 2, "Inventory"), 409, "NOT_ENOUGH_AVAILABLE_COPIES",
                 NOT_ENOUGH_AVAILABLE_COPIES_AZ);
@@ -432,13 +432,13 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void bookWithLoanOrStockHistoryIsNotDeleted() {
         long withReturnedLoan = db.book(1);
-        db.returnedLoan(withReturnedLoan, db.member(), 1);
+        db.returnedLoan(withReturnedLoan, db.member());
         long withActiveLoan = db.book(1);
-        db.activeLoan(withActiveLoan, db.member(), 1);
+        db.activeLoan(withActiveLoan, db.member());
         long withAdjustment = db.book(2);
         db.stockAdjustment(withAdjustment, "WITHDRAW", 1, "Damaged");
         long archivedWithHistory = db.archivedBook(1);
-        db.returnedLoan(archivedWithHistory, db.member(), 1);
+        db.returnedLoan(archivedWithHistory, db.member());
 
         assertProblem(api.deleteBook(withReturnedLoan), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_AZ);
         assertProblem(api.delete("/api/v1/books/" + withActiveLoan, "en"), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_EN);
@@ -468,9 +468,9 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void memberWithLoanHistoryIsNotDeleted() {
         long returned = db.member();
-        db.returnedLoan(db.book(1), returned, 1);
+        db.returnedLoan(db.book(1), returned);
         long borrowing = db.inactiveMember();
-        db.activeLoan(db.book(1), borrowing, 1);
+        db.activeLoan(db.book(1), borrowing);
 
         assertProblem(api.deleteMember(returned), 409, "MEMBER_HAS_HISTORY", MEMBER_HAS_HISTORY_AZ);
         assertProblem(api.deleteMember(borrowing), 409, "MEMBER_HAS_HISTORY", MEMBER_HAS_HISTORY_AZ);

@@ -2,15 +2,15 @@ package az.library.management.service;
 
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
-import az.library.management.model.entity.BooksEntity;
-import az.library.management.model.entity.StockAdjustmentsEntity;
+import az.library.management.model.entity.BookEntity;
+import az.library.management.model.entity.StockAdjustmentEntity;
 import az.library.management.model.enums.StockAdjustmentType;
 import az.library.management.model.projection.BookLockView;
 import az.library.management.model.request.StockAdjustmentRequestV1;
 import az.library.management.model.response.PageResponse;
 import az.library.management.model.response.StockAdjustmentResponseV1;
-import az.library.management.repository.BooksRepository;
-import az.library.management.repository.StockAdjustmentsRepository;
+import az.library.management.repository.BookRepository;
+import az.library.management.repository.StockAdjustmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -37,18 +37,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/**
- * StockAdjustmentsService üçün unit test (Mockito ilə, verilənlər bazası olmadan): ADD/WITHDRAW qaydaları, limit,
- * qorunan UPDATE-in sətir sayı və tarixçəyə yazılan dəyərlər.
- */
-class StockAdjustmentsServiceTest {
+/** Unit test for StockAdjustmentService with mocked repositories: ADD/WITHDRAW rules, the limit, row counts and recorded values. */
+class StockAdjustmentServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-22T08:30:00Z");
     private static final long BOOK_ID = 1L;
 
-    private final BooksRepository bookRepository = mock(BooksRepository.class);
-    private final StockAdjustmentsRepository adjustmentRepository = mock(StockAdjustmentsRepository.class);
-    private final StockAdjustmentsService service = new StockAdjustmentsService(bookRepository, adjustmentRepository,
+    private final BookRepository bookRepository = mock(BookRepository.class);
+    private final StockAdjustmentRepository adjustmentRepository = mock(StockAdjustmentRepository.class);
+    private final StockAdjustmentService service = new StockAdjustmentService(bookRepository, adjustmentRepository,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static ErrorCode codeOf(Throwable e) {
@@ -73,14 +70,14 @@ class StockAdjustmentsServiceTest {
 
     @BeforeEach
     void recordingIsPossible() {
-        BooksEntity reference = mock(BooksEntity.class);
+        BookEntity reference = mock(BookEntity.class);
         when(reference.getId()).thenReturn(BOOK_ID);
         when(bookRepository.getReferenceById(BOOK_ID)).thenReturn(reference);
-        when(adjustmentRepository.saveAndFlush(any(StockAdjustmentsEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(adjustmentRepository.saveAndFlush(any(StockAdjustmentEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
-    private StockAdjustmentsEntity recorded() {
-        ArgumentCaptor<StockAdjustmentsEntity> captor = ArgumentCaptor.forClass(StockAdjustmentsEntity.class);
+    private StockAdjustmentEntity recorded() {
+        ArgumentCaptor<StockAdjustmentEntity> captor = ArgumentCaptor.forClass(StockAdjustmentEntity.class);
         verify(adjustmentRepository).saveAndFlush(captor.capture());
         return captor.getValue();
     }
@@ -97,11 +94,11 @@ class StockAdjustmentsServiceTest {
 
             InOrder order = inOrder(bookRepository, adjustmentRepository);
             order.verify(bookRepository).lockById(BOOK_ID);
-            order.verify(bookRepository).addCopies(BOOK_ID, 3, StockAdjustmentsService.MAX_TOTAL_COPIES);
+            order.verify(bookRepository).addCopies(BOOK_ID, 3, StockAdjustmentService.MAX_TOTAL_COPIES);
             order.verify(adjustmentRepository).saveAndFlush(any());
             verify(bookRepository, never()).withdrawCopies(anyLong(), anyInt());
 
-            StockAdjustmentsEntity entry = recorded();
+            StockAdjustmentEntity entry = recorded();
             assertThat(entry.getType()).isEqualTo(StockAdjustmentType.ADD);
             assertThat(entry.getCopies()).isEqualTo(3);
             assertThat(entry.getTotalCopiesAfter()).isEqualTo(8);
@@ -131,7 +128,7 @@ class StockAdjustmentsServiceTest {
             locked(5, 9_995);
 
             assertThatThrownBy(() -> service.adjust(BOOK_ID, add(6)))
-                    .extracting(StockAdjustmentsServiceTest::codeOf)
+                    .extracting(StockAdjustmentServiceTest::codeOf)
                     .isEqualTo(ErrorCode.TOTAL_COPIES_LIMIT_EXCEEDED);
             verify(bookRepository, never()).addCopies(anyLong(), anyInt(), anyInt());
             verify(adjustmentRepository, never()).saveAndFlush(any());
@@ -178,7 +175,7 @@ class StockAdjustmentsServiceTest {
 
             service.adjust(BOOK_ID, withdraw(2));
 
-            StockAdjustmentsEntity entry = recorded();
+            StockAdjustmentEntity entry = recorded();
             assertThat(entry.getTotalCopiesAfter()).isEqualTo(2);
             assertThat(entry.getAvailableCopiesAfter()).isZero();
         }
@@ -190,7 +187,7 @@ class StockAdjustmentsServiceTest {
 
             service.adjust(BOOK_ID, withdraw(2));
 
-            StockAdjustmentsEntity entry = recorded();
+            StockAdjustmentEntity entry = recorded();
             assertThat(entry.getTotalCopiesAfter()).isZero();
             assertThat(entry.getAvailableCopiesAfter()).isZero();
         }
@@ -201,7 +198,7 @@ class StockAdjustmentsServiceTest {
             locked(1, 5);
 
             assertThatThrownBy(() -> service.adjust(BOOK_ID, withdraw(2)))
-                    .extracting(StockAdjustmentsServiceTest::codeOf)
+                    .extracting(StockAdjustmentServiceTest::codeOf)
                     .isEqualTo(ErrorCode.NOT_ENOUGH_AVAILABLE_COPIES);
             verify(bookRepository, never()).withdrawCopies(anyLong(), anyInt());
             verify(adjustmentRepository, never()).saveAndFlush(any());
@@ -236,7 +233,7 @@ class StockAdjustmentsServiceTest {
         when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.adjust(BOOK_ID, add(1)))
-                .extracting(StockAdjustmentsServiceTest::codeOf)
+                .extracting(StockAdjustmentServiceTest::codeOf)
                 .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
         verify(bookRepository, never()).addCopies(anyLong(), anyInt(), anyInt());
         verify(bookRepository, never()).withdrawCopies(anyLong(), anyInt());
@@ -253,7 +250,7 @@ class StockAdjustmentsServiceTest {
             when(bookRepository.existsById(BOOK_ID)).thenReturn(false);
 
             assertThatThrownBy(() -> service.listForBook(BOOK_ID, pageable))
-                    .extracting(StockAdjustmentsServiceTest::codeOf)
+                    .extracting(StockAdjustmentServiceTest::codeOf)
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
             verify(adjustmentRepository, never()).findByBookId(anyLong(), any());
         }
@@ -261,7 +258,7 @@ class StockAdjustmentsServiceTest {
         @Test
         void existingBookReturnsItsPagedHistory() {
             when(bookRepository.existsById(BOOK_ID)).thenReturn(true);
-            StockAdjustmentsEntity entry = new StockAdjustmentsEntity(bookRepository.getReferenceById(BOOK_ID),
+            StockAdjustmentEntity entry = new StockAdjustmentEntity(bookRepository.getReferenceById(BOOK_ID),
                     StockAdjustmentType.ADD, 2, "Yeni", 7, 6, NOW);
             when(adjustmentRepository.findByBookId(BOOK_ID, pageable)).thenReturn(new PageImpl<>(List.of(entry), pageable, 1));
 

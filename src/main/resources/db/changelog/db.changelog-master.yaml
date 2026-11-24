@@ -31,3 +31,6 @@ databaseChangeLog:
   - include:
       file: changes/V5__add_admin_features.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/V6__drop_active_slot.yaml
+      relativeToChangelogFile: true

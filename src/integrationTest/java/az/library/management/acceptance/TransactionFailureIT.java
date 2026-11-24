@@ -59,7 +59,7 @@ class TransactionFailureIT extends AbstractAcceptanceIT {
     @Test
     void returnFailingAfterTheLoanUpdateRollsBackCompletely() {
         long book = db.book(1);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         LoanRow before = db.loan(loan);
         db.execute(FAIL_FUNCTION);
         db.execute("CREATE TRIGGER acceptance_fail_book_update BEFORE UPDATE ON book "
@@ -96,7 +96,7 @@ class TransactionFailureIT extends AbstractAcceptanceIT {
     @Test
     void returnRejectedAtCommitIsAServerErrorAndPersistsNothing() {
         long book = db.book(2);
-        long loan = db.activeLoan(book, db.member(), 1);
+        long loan = db.activeLoan(book, db.member());
         LoanRow before = db.loan(loan);
         db.execute(FAIL_FUNCTION);
         db.execute("CREATE CONSTRAINT TRIGGER acceptance_fail_loan_update_deferred AFTER UPDATE ON loan "

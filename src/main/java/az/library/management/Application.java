@@ -3,10 +3,7 @@ package az.library.management;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/**
- * Tətbiqin giriş nöqtəsi: Spring Boot-u işə salır. Bu paketdəki və alt paketlərdəki bütün komponentləri
- * (controller, servis, repository və s.) avtomatik tapıb qeydiyyata alır.
- */
+/** Spring Boot entry point; components are found by scanning this package and its sub-packages. */
 @SpringBootApplication
 public class Application {
 

@@ -1,18 +1,15 @@
 package az.library.management.service;
 
-/** Guards against silently ignored update counts: every guarded write must affect exactly one row. */
+/** Checks the row count of a guarded UPDATE/DELETE: under the service's row locks it must change exactly one row. */
 final class RowCounts {
 
     private RowCounts() {
     }
 
-    /**
-     * Under the row locks the services take, a guarded UPDATE/DELETE always changes exactly one row; anything else means
-     * a broken invariant, so the transaction is rolled back and the client gets a 500.
-     */
-    static void requireExactlyOne(int updatedRows, String operation) {
-        if (updatedRows != 1) {
-            throw new IllegalStateException("Invariant violated: '" + operation + "' updated " + updatedRows + " rows, expected 1");
+    /** Anything other than 1 means a broken invariant: the transaction rolls back and the client gets a 500. */
+    static void requireExactlyOne(int changedRows, String operation) {
+        if (changedRows != 1) {
+            throw new IllegalStateException("Invariant violated: '" + operation + "' changed " + changedRows + " rows, expected 1");
         }
     }
 }

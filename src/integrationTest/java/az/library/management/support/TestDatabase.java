@@ -1,74 +1,57 @@
 package az.library.management.support;
 
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * The PostgreSQL 18 server used by the acceptance suite, selected by the system property
- * {@code library.test.database} (set by the Gradle task):
- * <ul>
- *   <li>{@code embedded} (task {@code integrationTest}, also the default): one native zonky PostgreSQL process per JVM.
- *       No Docker.</li>
- *   <li>{@code testcontainers} (task {@code dockerIntegrationTest}): a {@code postgres:18-alpine} container. The
- *       Testcontainers classes are referenced only by {@code TestcontainersPostgresDatabase}, which is loaded
- *       reflectively on that branch, so an embedded run never starts a container and never contacts Docker.</li>
- * </ul>
- * Fixture, blocker and poller connections come from {@link #newConnection()}: plain {@link DriverManager}
- * connections outside the application's Hikari pool and outside any application transaction.
+ * One real PostgreSQL 18 server per test JVM, started as a native process (zonky embedded-postgres, no Docker) and
+ * stopped by a shutdown hook. {@link #newConnection()} gives plain JDBC connections outside the application's pool,
+ * for fixtures, lock blockers and assertions.
  */
-public abstract class TestDatabase {
+public final class TestDatabase {
 
-    public static final String PROPERTY = "library.test.database";
+    private static TestDatabase instance;
 
-    private static volatile TestDatabase instance;
+    private final EmbeddedPostgres postgres;
 
-    /** Lazily started, shared by every test class (and every extra application context) in this JVM. */
-    public static TestDatabase get() {
-        TestDatabase local = instance;
-        if (local == null) {
-            synchronized (TestDatabase.class) {
-                local = instance;
-                if (local == null) {
-                    local = create(System.getProperty(PROPERTY, "embedded"));
-                    instance = local;
-                }
+    private TestDatabase(EmbeddedPostgres postgres) {
+        this.postgres = postgres;
+    }
+
+    /** Started on first use and shared by every test class (and every extra application context) in this JVM. */
+    public static synchronized TestDatabase get() {
+        if (instance == null) {
+            System.setProperty("liquibase.analytics.enabled", "false");
+            try {
+                // Room for several application pools plus fixture connections.
+                EmbeddedPostgres postgres = EmbeddedPostgres.builder().setServerConfig("max_connections", "200").start();
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> stopQuietly(postgres), "embedded-postgres-shutdown"));
+                instance = new TestDatabase(postgres);
+            } catch (IOException e) {
+                throw new IllegalStateException("Could not start embedded PostgreSQL", e);
             }
         }
-        return local;
+        return instance;
     }
 
-    private static TestDatabase create(String kind) {
-        System.setProperty("liquibase.analytics.enabled", "false");
-        return switch (kind) {
-            case "embedded" -> EmbeddedPostgresDatabase.start();
-            case "testcontainers" -> startReflectively("az.library.management.support.TestcontainersPostgresDatabase");
-            default -> throw new IllegalStateException("Unknown " + PROPERTY + "='" + kind
-                    + "'; expected 'embedded' or 'testcontainers'");
-        };
+    public String jdbcUrl() {
+        return postgres.getJdbcUrl("postgres", "postgres");
     }
 
-    private static TestDatabase startReflectively(String className) {
-        try {
-            return (TestDatabase) Class.forName(className).getMethod("start").invoke(null);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Could not start " + className, e);
-        }
+    public String username() {
+        return "postgres";
     }
 
-    public abstract String jdbcUrl();
+    public String password() {
+        return "";
+    }
 
-    public abstract String username();
-
-    public abstract String password();
-
-    public abstract String description();
-
-    /**
-     * A new physical connection (autocommit on). Its own {@code lock_timeout} keeps a leaked lock from hanging the
-     * suite forever: a fixture statement fails after 20 s instead.
-     */
+    /** A new connection (autocommit on). Its own lock_timeout keeps a leaked lock from hanging the suite forever. */
     public Connection newConnection() {
         try {
             Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());
@@ -78,15 +61,27 @@ public abstract class TestDatabase {
             }
             return connection;
         } catch (SQLException e) {
-            throw new IllegalStateException("Cannot connect to " + description(), e);
+            throw new IllegalStateException("Cannot connect to the embedded PostgreSQL", e);
         }
     }
 
-    /** Command-line style Spring properties pointing an application context at this database. */
+    /** Spring command-line arguments that point an application at this database. */
     public String[] springDatasourceArgs() {
         return new String[]{
                 "--spring.datasource.url=" + jdbcUrl(),
                 "--spring.datasource.username=" + username(),
                 "--spring.datasource.password=" + password()};
+    }
+
+    void stop() {
+        stopQuietly(postgres);
+    }
+
+    private static void stopQuietly(EmbeddedPostgres postgres) {
+        try {
+            postgres.close();
+        } catch (IOException ignored) {
+            // The JVM is exiting; nothing useful to do.
+        }
     }
 }

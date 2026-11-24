@@ -4,10 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 
-/**
- * API-nin kitab haqqında qaytardığı cavab obyekti (DTO). Verilənlər bazası entity-si əvəzinə yalnız klientə lazım
- * olan sahələri daşıyır.
- */
+/** A book as returned by the API. */
 @Schema(name = "Book")
 public record BookResponseV1(
         @Schema(description = "Server-assigned id", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)

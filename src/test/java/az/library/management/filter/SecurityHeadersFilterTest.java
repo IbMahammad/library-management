@@ -7,10 +7,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * SecurityHeadersFilter-in cavablara təhlükəsizlik başlıqlarını (nosniff, DENY, no-store) düzgün əlavə etdiyini
- * yoxlayan unit test.
- */
+/** Unit test: SecurityHeadersFilter adds nosniff, DENY and no-store. */
 class SecurityHeadersFilterTest {
 
     private final SecurityHeadersFilter filter = new SecurityHeadersFilter();

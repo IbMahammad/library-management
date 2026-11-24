@@ -5,9 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
 
-/**
- * API-nin borc (kitab götürmə) haqqında qaytardığı cavab obyekti (DTO): kitab, üzv, status və tarixlər.
- */
+/** A loan as returned by the API. */
 @Schema(name = "Loan")
 public record LoanResponseV1(
         @Schema(description = "Server-assigned id", example = "10", requiredMode = Schema.RequiredMode.REQUIRED)
