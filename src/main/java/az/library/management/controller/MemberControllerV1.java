@@ -11,8 +11,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.headers.Header;
-import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -40,7 +38,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import java.net.URI;
 
 /** HTTP endpoints for members (/api/v1/members): registration, search, edits and deactivation. */
-@Tag(name = "Members", description = "Library members.")
+@Tag(name = "Members", description = "Library members")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(path = "/api/v1/members", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -48,10 +46,8 @@ public class MemberControllerV1 {
 
     private final MemberService memberService;
 
-    @Operation(operationId = "createMember", summary = "Register a member",
-            description = "Email is stored lower-case and must be unique (case-insensitive).")
-    @ApiResponse(responseCode = "201", description = "Created",
-            headers = @Header(name = "Location", description = "URL of the new member", schema = @Schema(type = "string")))
+    @Operation(summary = "Register a member")
+    @ApiResponse(responseCode = "201", description = "Created")
     @ApiResponse(responseCode = "409", description = "MEMBER_EMAIL_ALREADY_EXISTS")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<MemberResponseV1> create(@Valid @RequestBody MemberCreateRequestV1 request) {
@@ -61,26 +57,23 @@ public class MemberControllerV1 {
         return ResponseEntity.created(location).body(created);
     }
 
-    @Operation(operationId = "getMyMember", summary = "The logged-in member's own record (MEMBER only)")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "My member record", description = "MEMBER role only.")
     @GetMapping("/me")
     public MemberResponseV1 me(@AuthenticationPrincipal Jwt jwt) {
         return memberService.me(CurrentUser.from(jwt));
     }
 
-    @Operation(operationId = "getMember", summary = "Get a member by id")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Get a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @GetMapping("/{id}")
     public MemberResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.get(id);
     }
 
-    @Operation(operationId = "listMembers", summary = "List or search members",
-            description = "Paged, ordered by id ascending. Without filters every member is listed, inactive ones included.")
+    @Operation(summary = "List or search members")
     @GetMapping
     public PageResponse<MemberResponseV1> list(
-            @Parameter(description = "Text in the full name or e-mail (case-insensitive)")
+            @Parameter(description = "Text in full name or e-mail (case-insensitive)")
             @RequestParam(name = "q", required = false)
             @Size(max = 100, message = "{validation.size.max}")
             @Pattern(regexp = TextRules.SAFE_TEXT, message = "{validation.text.invalid}") String q,
@@ -93,9 +86,7 @@ public class MemberControllerV1 {
         return memberService.search(q, active, Paging.byIdAscending(page, size));
     }
 
-    @Operation(operationId = "updateMember", summary = "Edit a member's name and e-mail",
-            description = "Replaces both fields. The active flag cannot be changed here (sending it is 400).")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Edit a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "MEMBER_EMAIL_ALREADY_EXISTS")
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -104,27 +95,21 @@ public class MemberControllerV1 {
         return memberService.update(id, request);
     }
 
-    @Operation(operationId = "deactivateMember", summary = "Deactivate a member",
-            description = "An inactive member cannot borrow (409 MEMBER_INACTIVE) but can return loans; the e-mail stays "
-                    + "reserved. Deactivating an inactive member changes nothing.")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Deactivate a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @PostMapping("/{id}/deactivate")
     public MemberResponseV1 deactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.deactivate(id);
     }
 
-    @Operation(operationId = "reactivateMember", summary = "Reactivate a member")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Reactivate a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @PostMapping("/{id}/reactivate")
     public MemberResponseV1 reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.reactivate(id);
     }
 
-    @Operation(operationId = "deleteMember", summary = "Delete a member registered by mistake",
-            description = "Only a member without any loan can be deleted; otherwise deactivate them.")
-    @ApiResponse(responseCode = "204", description = "Deleted")
+    @Operation(summary = "Delete a member", description = "Only a member without loans.")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "MEMBER_HAS_HISTORY")
     @DeleteMapping("/{id}")

@@ -25,12 +25,8 @@ public class AuthControllerV1 {
 
     private final AuthService authService;
 
-    @Operation(operationId = "login", summary = "Log in",
-            description = "Returns a JWT valid for expiresIn seconds. Wrong username and wrong password give the same "
-                    + "401. After 5 failed attempts for one IP and username within 15 minutes the answer is 429.")
+    @Operation(summary = "Log in")
     @SecurityRequirements
-    @ApiResponse(responseCode = "200", description = "OK")
-    @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: wrong username or password")
     @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS")
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public LoginResponseV1 login(@Valid @RequestBody LoginRequestV1 request, HttpServletRequest http) {

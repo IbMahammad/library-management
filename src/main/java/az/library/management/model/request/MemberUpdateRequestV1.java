@@ -18,7 +18,7 @@ public record MemberUpdateRequestV1(
         @Pattern(regexp = TextRules.SAFE_TEXT, message = "{validation.text.invalid}")
         String fullName,
 
-        @Schema(description = "Email address, unique (case-insensitive)", example = "aysel@example.az",
+        @Schema(description = "Unique, case-insensitive", example = "aysel@example.az",
                 maxLength = 254, format = "email", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "{validation.notBlank}")
         @Size(max = 254, message = "{validation.size.max}")

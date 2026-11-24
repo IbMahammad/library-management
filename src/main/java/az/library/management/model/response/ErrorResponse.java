@@ -28,7 +28,7 @@ public record ErrorResponse(
         @Schema(description = "HTTP reason phrase for the status (not localised)", example = "Conflict",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         String title,
-        @Schema(description = "HTTP status code", example = "409", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(example = "409", requiredMode = Schema.RequiredMode.REQUIRED)
         int status,
         @Schema(description = "Localised, human-readable explanation (Accept-Language: az (default) or en)",
                 example = "Kitab hal-hazırda mövcud deyil", requiredMode = Schema.RequiredMode.REQUIRED)

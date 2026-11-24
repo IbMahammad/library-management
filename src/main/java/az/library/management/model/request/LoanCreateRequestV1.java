@@ -10,12 +10,12 @@ import jakarta.validation.constraints.Positive;
  */
 @Schema(name = "BorrowRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record LoanCreateRequestV1(
-        @Schema(description = "Book to borrow", example = "1", minimum = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(example = "1", minimum = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{validation.required}")
         @Positive(message = "{validation.positive}")
         Long bookId,
 
-        @Schema(description = "Borrowing member", example = "1", minimum = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(example = "1", minimum = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{validation.required}")
         @Positive(message = "{validation.positive}")
         Long memberId) {

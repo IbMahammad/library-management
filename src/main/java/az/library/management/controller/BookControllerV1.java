@@ -14,8 +14,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.headers.Header;
-import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -43,7 +41,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import java.net.URI;
 
 /** HTTP endpoints for books (/api/v1/books): catalogue, search, edits, archive and stock adjustments. */
-@Tag(name = "Books", description = "Catalogue, search, archive and stock of books.")
+@Tag(name = "Books", description = "Catalogue, archive and stock")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(path = "/api/v1/books", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -52,10 +50,8 @@ public class BookControllerV1 {
     private final BookService bookService;
     private final StockAdjustmentService stockService;
 
-    @Operation(operationId = "createBook", summary = "Add a book",
-            description = "availableCopies is server-owned and starts equal to totalCopies.")
-    @ApiResponse(responseCode = "201", description = "Created",
-            headers = @Header(name = "Location", description = "URL of the new book", schema = @Schema(type = "string")))
+    @Operation(summary = "Add a book")
+    @ApiResponse(responseCode = "201", description = "Created")
     @ApiResponse(responseCode = "409", description = "BOOK_ISBN_ALREADY_EXISTS")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<BookResponseV1> create(@Valid @RequestBody BookCreateRequestV1 request) {
@@ -65,8 +61,7 @@ public class BookControllerV1 {
         return ResponseEntity.created(location).body(created);
     }
 
-    @Operation(operationId = "getBook", summary = "Get a book by id")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Get a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @GetMapping("/{id}")
     public BookResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
@@ -74,16 +69,14 @@ public class BookControllerV1 {
         return bookService.get(id, CurrentUser.from(jwt));
     }
 
-    @Operation(operationId = "listBooks", summary = "List or search books",
-            description = "Paged, ordered by id ascending. Without filters a LIBRARIAN gets every book, archived ones "
-                    + "included; a MEMBER only ever sees books that are not archived.")
+    @Operation(summary = "List or search books", description = "A MEMBER never sees archived books.")
     @GetMapping
     public PageResponse<BookResponseV1> list(
-            @Parameter(description = "Text in the title, author or ISBN (case-insensitive; hyphens ignored in the ISBN)")
+            @Parameter(description = "Text in title, author or ISBN (case-insensitive)")
             @RequestParam(name = "q", required = false)
             @Size(max = 100, message = "{validation.size.max}")
             @Pattern(regexp = TextRules.SAFE_TEXT, message = "{validation.text.invalid}") String q,
-            @Parameter(description = "true: only archived books; false: only books that are not archived")
+            @Parameter(description = "true: only archived books; false: only books not archived")
             @RequestParam(name = "archived", required = false) Boolean archived,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "{validation.min}") @Max(value = Paging.MAX_PAGE, message = "{validation.max}") int page,
@@ -93,10 +86,7 @@ public class BookControllerV1 {
         return bookService.search(q, archived, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
     }
 
-    @Operation(operationId = "updateBook", summary = "Edit a book's title, author and ISBN",
-            description = "Replaces all three fields; an omitted or null isbn removes it. Stock and the archived flag "
-                    + "cannot be changed here (sending them is 400).")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Edit a book", description = "An omitted or null isbn removes it.")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "BOOK_ISBN_ALREADY_EXISTS")
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -105,27 +95,21 @@ public class BookControllerV1 {
         return bookService.update(id, request);
     }
 
-    @Operation(operationId = "archiveBook", summary = "Archive a book",
-            description = "An archived book cannot be borrowed (409 BOOK_ARCHIVED); its loans can still be returned. "
-                    + "Archiving an archived book changes nothing.")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Archive a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @PostMapping("/{id}/archive")
     public BookResponseV1 archive(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return bookService.archive(id);
     }
 
-    @Operation(operationId = "reactivateBook", summary = "Take a book out of the archive")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Reactivate a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @PostMapping("/{id}/reactivate")
     public BookResponseV1 reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return bookService.reactivate(id);
     }
 
-    @Operation(operationId = "deleteBook", summary = "Delete a book created by mistake",
-            description = "Only a book without any loan or stock adjustment can be deleted; otherwise archive it.")
-    @ApiResponse(responseCode = "204", description = "Deleted")
+    @Operation(summary = "Delete a book", description = "Only a book without loans or stock adjustments.")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "BOOK_HAS_HISTORY")
     @DeleteMapping("/{id}")
@@ -134,13 +118,9 @@ public class BookControllerV1 {
         bookService.delete(id);
     }
 
-    @Operation(operationId = "adjustBookStock", summary = "Add copies or withdraw copies from the shelf",
-            description = "ADD raises totalCopies and availableCopies (total at most 10000). WITHDRAW lowers both and "
-                    + "only takes copies that are on the shelf; a book may end up with 0 copies. The reason is kept in "
-                    + "the book's adjustment history. There is no Location header: read the history instead.")
-    @ApiResponse(responseCode = "201", description = "Stock changed and the adjustment recorded")
+    @Operation(summary = "Add or withdraw copies")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
-    @ApiResponse(responseCode = "409", description = "NOT_ENOUGH_AVAILABLE_COPIES or TOTAL_COPIES_LIMIT_EXCEEDED")
+    @ApiResponse(responseCode = "409", description = "NOT_ENOUGH_AVAILABLE_COPIES, TOTAL_COPIES_LIMIT_EXCEEDED")
     @PostMapping(path = "/{id}/stock-adjustments", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public StockAdjustmentResponseV1 adjustStock(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
@@ -148,10 +128,7 @@ public class BookControllerV1 {
         return stockService.adjust(id, request);
     }
 
-    @Operation(operationId = "listBookStockAdjustments", summary = "A book's stock-adjustment history",
-            description = "Paged, ordered by id ascending (oldest first). The copies a book was created with are not "
-                    + "an adjustment.")
-    @ApiResponse(responseCode = "200", description = "OK")
+    @Operation(summary = "Stock-adjustment history")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @GetMapping("/{id}/stock-adjustments")
     public PageResponse<StockAdjustmentResponseV1> listStockAdjustments(
