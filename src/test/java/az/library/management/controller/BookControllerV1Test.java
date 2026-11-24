@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
@@ -180,7 +181,7 @@ class BookControllerV1Test extends WebSliceTestBase {
 
     @Test
     void getReturnsBook() throws Exception {
-        given(bookService.get(1L)).willReturn(BOOK);
+        given(bookService.get(eq(1L), any())).willReturn(BOOK);
         mvc.perform(get("/api/v1/books/1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isbn").value("978-9952-34-123-4"));
@@ -197,12 +198,12 @@ class BookControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.errors[0].message").value("Müsbət tam ədəd olmalıdır"))
                 .andReturn();
         assertNoLeak(result);
-        verify(bookService, never()).get(org.mockito.ArgumentMatchers.anyLong());
+        verify(bookService, never()).get(org.mockito.ArgumentMatchers.anyLong(), any());
     }
 
     @Test
     void listDefaultsToFirstPageOf20SortedByIdAscending() throws Exception {
-        given(bookService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(BOOK), 0, 20, 1, 1));
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(BOOK), 0, 20, 1, 1));
 
         mvc.perform(get("/api/v1/books"))
                 .andExpect(status().isOk())
@@ -210,7 +211,7 @@ class BookControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.totalElements").value(1));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(bookService).search(isNull(), isNull(), captor.capture());
+        verify(bookService).search(isNull(), isNull(), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isZero();
         assertThat(captor.getValue().getPageSize()).isEqualTo(20);
         assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
@@ -218,11 +219,11 @@ class BookControllerV1Test extends WebSliceTestBase {
 
     @Test
     void listIgnoresClientSortAndKeepsIdOrder() throws Exception {
-        given(bookService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(), 2, 100, 0, 0));
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(), 2, 100, 0, 0));
         mvc.perform(get("/api/v1/books").param("page", "2").param("size", "100").param("sort", "title,desc"))
                 .andExpect(status().isOk());
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(bookService).search(isNull(), isNull(), captor.capture());
+        verify(bookService).search(isNull(), isNull(), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(100);
         assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
@@ -237,6 +238,6 @@ class BookControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value(kv[0]))
                 .andExpect(jsonPath("$.errors[0].message", not(containsString("{"))));
-        verify(bookService, never()).search(any(), any(), any());
+        verify(bookService, never()).search(any(), any(), any(), any());
     }
 }

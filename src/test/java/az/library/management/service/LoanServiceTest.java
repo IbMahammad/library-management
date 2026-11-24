@@ -14,10 +14,14 @@ import az.library.management.model.response.LoanResponseV1;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
+import az.library.management.security.CurrentUser;
+import az.library.management.model.enums.UserRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
@@ -45,6 +49,9 @@ class LoanServiceTest {
     private static final long MEMBER_ID = 20L;
     private static final long LOAN_ID = 30L;
     // 20:30 UTC on 16 Nov is already 17 Nov in Baku.
+    private static final CurrentUser LIBRARIAN = new CurrentUser("librarian", UserRole.LIBRARIAN, null);
+    private static final CurrentUser OWNER = new CurrentUser("owner", UserRole.MEMBER, MEMBER_ID);
+    private static final CurrentUser OTHER_MEMBER = new CurrentUser("other", UserRole.MEMBER, 99L);
     private static final Instant LATE_EVENING_UTC = Instant.parse("2026-11-16T20:30:00Z");
 
     private final LoanRepository loanRepository = mock(LoanRepository.class);
@@ -80,7 +87,7 @@ class LoanServiceTest {
 
     private ErrorCode borrowError() {
         try {
-            service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID));
+            service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN);
         } catch (ApiException e) {
             return e.getErrorCode();
         }
@@ -122,7 +129,7 @@ class LoanServiceTest {
         when(bookRepository.decrementAvailableCopies(BOOK_ID)).thenReturn(1);
         when(loanRepository.saveAndFlush(any())).thenAnswer(inv -> entity(inv.getArgument(0, LoanEntity.class), LOAN_ID));
 
-        LoanResponseV1 loan = service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID));
+        LoanResponseV1 loan = service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN);
 
         InOrder order = inOrder(memberRepository, bookRepository, loanRepository);
         order.verify(memberRepository).lockById(MEMBER_ID);
@@ -140,7 +147,7 @@ class LoanServiceTest {
         book(1, false);
         when(bookRepository.decrementAvailableCopies(BOOK_ID)).thenReturn(0);
 
-        assertThatThrownBy(() -> service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+        assertThatThrownBy(() -> service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN))
                 .isInstanceOf(IllegalStateException.class);
         verify(loanRepository, never()).saveAndFlush(any());
     }
@@ -154,7 +161,7 @@ class LoanServiceTest {
                 memberRepository.getReferenceById(MEMBER_ID), LocalDate.of(2026, 11, 1), Instant.EPOCH), LOAN_ID);
         when(loanRepository.findById(LOAN_ID)).thenReturn(Optional.of(stored));
 
-        service.returnLoan(LOAN_ID);
+        service.returnLoan(LOAN_ID, LIBRARIAN);
 
         ArgumentCaptor<LocalDate> date = ArgumentCaptor.forClass(LocalDate.class);
         InOrder order = inOrder(loanRepository, bookRepository);
@@ -167,11 +174,11 @@ class LoanServiceTest {
     @Test
     void returnRejectsUnknownAndAlreadyReturnedLoansWithoutWriting() {
         when(loanRepository.lockById(LOAN_ID)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.returnLoan(LOAN_ID))
+        assertThatThrownBy(() -> service.returnLoan(LOAN_ID, LIBRARIAN))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.LOAN_NOT_FOUND);
 
         when(loanRepository.lockById(LOAN_ID)).thenReturn(Optional.of(lockedLoan(LoanStatus.RETURNED)));
-        assertThatThrownBy(() -> service.returnLoan(LOAN_ID))
+        assertThatThrownBy(() -> service.returnLoan(LOAN_ID, LIBRARIAN))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.LOAN_ALREADY_RETURNED);
 
         verify(loanRepository, never()).markReturned(anyLong(), any());
@@ -181,7 +188,32 @@ class LoanServiceTest {
     private static LoanLockView lockedLoan(LoanStatus status) {
         return new LoanLockView() {
             public Long getBookId() { return BOOK_ID; }
+            public Long getMemberId() { return MEMBER_ID; }
             public LoanStatus getStatus() { return status; }
         };
+    }
+
+    @Test
+    void aMemberMayBorrowReturnAndReadOnlyForThemselves() {
+        assertThatThrownBy(() -> service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), OTHER_MEMBER))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+        verify(memberRepository, never()).lockById(anyLong());
+
+        when(loanRepository.lockById(LOAN_ID)).thenReturn(Optional.of(lockedLoan(LoanStatus.ACTIVE)));
+        assertThatThrownBy(() -> service.returnLoan(LOAN_ID, OTHER_MEMBER))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+        verify(loanRepository, never()).markReturned(anyLong(), any());
+
+        assertThatThrownBy(() -> service.list(MEMBER_ID, null, OTHER_MEMBER, Pageable.unpaged()))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    void aMemberListsOnlyTheirOwnLoans() {
+        when(loanRepository.search(any(), any(), any())).thenReturn(Page.empty());
+
+        service.list(null, LoanStatus.ACTIVE, OWNER, Pageable.unpaged());
+
+        verify(loanRepository).search(MEMBER_ID, LoanStatus.ACTIVE, Pageable.unpaged());
     }
 }

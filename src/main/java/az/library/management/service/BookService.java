@@ -10,6 +10,7 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.StockAdjustmentRepository;
+import az.library.management.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,15 +44,23 @@ public class BookService {
     }
 
     @Transactional(readOnly = true)
-    public BookResponseV1 get(long id) {
+    public BookResponseV1 get(long id, CurrentUser user) {
         return bookRepository.findById(id)
+                // Members only see the catalogue that can be borrowed: an archived book does not exist for them.
+                .filter(book -> user.isLibrarian() || !book.isArchived())
                 .map(BookService::toResponse)
                 .orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
     }
 
-    /** {@code query} matches title, author or ISBN (hyphens ignored); null filters are not applied. */
+    /**
+     * {@code query} matches title, author or ISBN (hyphens ignored); null filters are not applied. Members always get
+     * only books that are not archived.
+     */
     @Transactional(readOnly = true)
-    public PageResponse<BookResponseV1> search(String query, Boolean archived, Pageable pageable) {
+    public PageResponse<BookResponseV1> search(String query, Boolean archived, CurrentUser user, Pageable pageable) {
+        if (!user.isLibrarian()) {
+            archived = false;
+        }
         String text = LikePatterns.contains(query);
         Page<BookEntity> page = text == null
                 ? bookRepository.findAllFiltered(archived, pageable)

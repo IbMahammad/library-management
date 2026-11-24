@@ -43,6 +43,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-liquibase'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    // JWT support: JwtEncoder/JwtDecoder (Nimbus) and bearer-token authentication.
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
     // implementation (not runtimeOnly): GlobalExceptionHandler reads the violated constraint name from PSQLException.
     implementation 'org.postgresql:postgresql'
@@ -53,6 +56,7 @@ dependencies {
     testImplementation platform(SpringBootPlugin.BOM_COORDINATES)
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     integrationTestImplementation platform(SpringBootPlugin.BOM_COORDINATES)

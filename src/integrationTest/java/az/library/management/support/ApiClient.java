@@ -31,9 +31,29 @@ public final class ApiClient {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(90);
 
     private final String baseUrl;
+    private final String bearerToken;
 
+    /** A client that calls as the librarian. */
     public ApiClient(int port) {
-        this.baseUrl = "http://localhost:" + port;
+        this("http://localhost:" + port, TestTokens.librarian());
+    }
+
+    private ApiClient(String baseUrl, String bearerToken) {
+        this.baseUrl = baseUrl;
+        this.bearerToken = bearerToken;
+    }
+
+    /** The same server with another token; null sends no Authorization header. */
+    public ApiClient withToken(String token) {
+        return new ApiClient(baseUrl, token);
+    }
+
+    public ApiClient asMember(long memberId) {
+        return withToken(TestTokens.member(memberId));
+    }
+
+    public ApiClient anonymous() {
+        return withToken(null);
     }
 
     public String baseUrl() {
@@ -170,6 +190,9 @@ public final class ApiClient {
 
     public HttpRequest.Builder request(String path, String acceptLanguage) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(REQUEST_TIMEOUT);
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
         if (acceptLanguage != null) {
             builder.header("Accept-Language", acceptLanguage);
         }

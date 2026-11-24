@@ -73,6 +73,7 @@ public abstract class AbstractAcceptanceIT {
         registry.add("spring.datasource.password", DATABASE::password);
         registry.add("library.db.lock-timeout", () -> "30s");
         registry.add("library.db.statement-timeout", () -> "60s");
+        registry.add("library.security.jwt-secret", () -> TestTokens.SECRET);
     }
 
     @BeforeEach

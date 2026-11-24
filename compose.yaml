@@ -65,10 +65,12 @@ services:
       LIBRARY_BUSINESS_ZONE: ${LIBRARY_BUSINESS_ZONE:-Asia/Baku}
       # Local development stack: the dev profile loads the seed data (logins in README.md).
       SPRING_PROFILES_ACTIVE: dev
+      # Signs the login tokens. Required (at least 32 characters); generate one as described in .env.example.
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set - see .env.example}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
-      # Loopback only (security review MEDIUM-1): the API has no authentication, so it is reachable from this PC
-      # (browser, Postman, Swagger UI at http://localhost:8080) but not from the LAN. Publish "8080:8080" only on a
-      # trusted network.
+      # Loopback only: reachable from this PC (browser, Postman, Swagger UI at http://localhost:8080) but not from the
+      # LAN. This is a development stack with seeded test logins; do not publish it more widely.
       - "127.0.0.1:8080:8080"
     # Healthcheck: inherited from the Dockerfile HEALTHCHECK (GET /actuator/health must return 200).
     deploy:

@@ -9,6 +9,9 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.model.response.StockAdjustmentResponseV1;
 import az.library.management.service.BookService;
 import az.library.management.service.StockAdjustmentService;
+import az.library.management.security.CurrentUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -66,12 +69,14 @@ public class BookControllerV1 {
     @ApiResponse(responseCode = "200", description = "OK")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @GetMapping("/{id}")
-    public BookResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
-        return bookService.get(id);
+    public BookResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                              @AuthenticationPrincipal Jwt jwt) {
+        return bookService.get(id, CurrentUser.from(jwt));
     }
 
     @Operation(operationId = "listBooks", summary = "List or search books",
-            description = "Paged, ordered by id ascending. Without filters every book is listed, archived ones included.")
+            description = "Paged, ordered by id ascending. Without filters a LIBRARIAN gets every book, archived ones "
+                    + "included; a MEMBER only ever sees books that are not archived.")
     @GetMapping
     public PageResponse<BookResponseV1> list(
             @Parameter(description = "Text in the title, author or ISBN (case-insensitive; hyphens ignored in the ISBN)")
@@ -83,8 +88,9 @@ public class BookControllerV1 {
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "{validation.min}") @Max(value = Paging.MAX_PAGE, message = "{validation.max}") int page,
             @RequestParam(name = "size", defaultValue = "20")
-            @Min(value = 1, message = "{validation.min}") @Max(value = Paging.MAX_SIZE, message = "{validation.max}") int size) {
-        return bookService.search(q, archived, Paging.byIdAscending(page, size));
+            @Min(value = 1, message = "{validation.min}") @Max(value = Paging.MAX_SIZE, message = "{validation.max}") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        return bookService.search(q, archived, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
     }
 
     @Operation(operationId = "updateBook", summary = "Edit a book's title, author and ISBN",

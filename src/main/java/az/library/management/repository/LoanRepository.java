@@ -23,7 +23,7 @@ public interface LoanRepository extends JpaRepository<LoanEntity, Long> {
      * return race into "not found" instead of "already returned".
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    @Query(value = "SELECT book_id AS bookId, status FROM loan WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
+    @Query(value = "SELECT book_id AS bookId, member_id AS memberId, status FROM loan WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
     Optional<LoanLockView> lockById(@Param("id") long id);
 
     /**

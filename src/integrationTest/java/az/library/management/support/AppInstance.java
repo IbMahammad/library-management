@@ -61,6 +61,7 @@ public final class AppInstance implements AutoCloseable {
         properties.put("spring.datasource.password", database.password());
         properties.put("server.port", "0");
         properties.put("spring.main.banner-mode", "off");
+        properties.put("library.security.jwt-secret", TestTokens.SECRET);
         return properties;
     }
 

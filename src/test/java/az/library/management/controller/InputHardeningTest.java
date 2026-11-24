@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
@@ -80,7 +81,7 @@ class InputHardeningTest extends WebSliceTestBase {
 
     @Test
     void unhandledSpringClientErrorKeepsItsStatusInsteadOfBecoming500() throws Exception {
-        when(bookService.get(anyLong())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+        when(bookService.get(anyLong(), any())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
         mvc.perform(get("/api/v1/books/5"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));

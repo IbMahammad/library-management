@@ -9,6 +9,7 @@ import az.library.management.model.response.MemberResponseV1;
 import az.library.management.model.response.PageResponse;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
+import az.library.management.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -44,6 +45,15 @@ public class MemberService {
         return memberRepository.findById(id)
                 .map(MemberService::toResponse)
                 .orElseThrow(() -> new ApiException(ErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    /** The member record of the logged-in MEMBER. */
+    @Transactional(readOnly = true)
+    public MemberResponseV1 me(CurrentUser user) {
+        if (user.memberId() == null) {
+            throw new ApiException(ErrorCode.MEMBER_NOT_FOUND);
+        }
+        return get(user.memberId());
     }
 
     /** {@code query} matches the full name or e-mail; null filters are not applied. */

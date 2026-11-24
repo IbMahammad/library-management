@@ -1,6 +1,10 @@
 package az.library.management.controller;
 
 import az.library.management.config.LocaleConfig;
+import az.library.management.security.SecurityConfig;
+import az.library.management.security.SecurityProblemHandler;
+import az.library.management.service.AuthService;
+import org.springframework.test.context.TestPropertySource;
 import az.library.management.config.OpenApiConfig;
 import az.library.management.service.BookService;
 import az.library.management.service.LoanService;
@@ -41,8 +45,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Renders the real OpenAPI document and Swagger UI redirect inside a web slice (springdoc auto-config imported). */
-@WebMvcTest(controllers = {BookControllerV1.class, MemberControllerV1.class, LoanControllerV1.class})
-@Import({LocaleConfig.class, OpenApiConfig.class})
+@WebMvcTest(controllers = {BookControllerV1.class, MemberControllerV1.class, LoanControllerV1.class, AuthControllerV1.class})
+@Import({LocaleConfig.class, OpenApiConfig.class, SecurityConfig.class, SecurityProblemHandler.class})
+@TestPropertySource(properties = "library.security.jwt-secret=web-slice-test-secret-0123456789-abcdefghij")
 @ImportAutoConfiguration({SpringDocConfiguration.class, SpringDocConfigProperties.class,
         SpringDocWebMvcConfiguration.class, SwaggerConfig.class, SwaggerUiConfigProperties.class,
         SwaggerUiOAuthProperties.class})
@@ -66,6 +71,9 @@ class OpenApiDocumentTest {
     @MockitoBean
     private StockAdjustmentService stockService;
 
+    @MockitoBean
+    private AuthService authService;
+
     @Test
     void apiDocsDescribeTheContract() throws Exception {
         MvcResult result = mvc.perform(get("/v3/api-docs"))
@@ -75,7 +83,13 @@ class OpenApiDocumentTest {
                 .andExpect(jsonPath("$.info.description", containsString("Asia/Baku")))
                 .andExpect(jsonPath("$.info.description", containsString("Accept-Language")))
                 .andExpect(jsonPath("$.info.description", containsString("3 ACTIVE loans")))
-                .andExpect(jsonPath("$.info.description", containsString("no authentication")))
+                .andExpect(jsonPath("$.info.description", containsString("Bearer")))
+                // Swagger UI's Authorize button: a global bearer requirement, and none on login
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"))
+                .andExpect(jsonPath("$.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['403']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/books'].post.responses['403']").exists())
                 // borrow / return: the documented 409s name the exact Azerbaijani messages
                 .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409'].description",
                         containsString("Kitab hal-hazırda mövcud deyil")))
@@ -111,7 +125,7 @@ class OpenApiDocumentTest {
 
         JsonNode doc = JsonMapper.builder().build()
                 .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
-        Set<String> allowed = Set.of("200", "201", "204", "400", "404", "409", "500", "503");
+        Set<String> allowed = Set.of("200", "201", "204", "400", "401", "403", "404", "409", "429", "500", "503");
         Map<String, JsonNode> byOperationId = new HashMap<>();
         int operations = 0;
         for (Map.Entry<String, JsonNode> path : doc.get("paths").properties()) {
@@ -137,12 +151,12 @@ class OpenApiDocumentTest {
                 }
             }
         }
-        assertThat(operations).isEqualTo(20);
+        assertThat(operations).isEqualTo(22);
         assertThat(byOperationId.keySet()).containsExactlyInAnyOrder(
                 "createBook", "getBook", "listBooks", "updateBook", "archiveBook", "reactivateBook", "deleteBook",
                 "adjustBookStock", "listBookStockAdjustments",
                 "createMember", "getMember", "listMembers", "updateMember", "deactivateMember", "reactivateMember",
-                "deleteMember",
+                "deleteMember", "getMyMember", "login",
                 "borrowBook", "returnLoan", "getLoan", "listLoans");
 
         // Creates answer 201 with a Location header; a stock adjustment is 201 without one (it has no own URL).

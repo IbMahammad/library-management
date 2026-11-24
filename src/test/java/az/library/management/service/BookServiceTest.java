@@ -11,6 +11,8 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.StockAdjustmentRepository;
+import az.library.management.security.CurrentUser;
+import az.library.management.model.enums.UserRole;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,8 @@ class BookServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-16T10:00:00Z");
     private static final long ID = 1L;
+    private static final CurrentUser LIBRARIAN = new CurrentUser("librarian", UserRole.LIBRARIAN, null);
+    private static final CurrentUser MEMBER = new CurrentUser("aysel", UserRole.MEMBER, 7L);
     private final BookRepository repository = mock(BookRepository.class);
     private final LoanRepository loanRepository = mock(LoanRepository.class);
     private final StockAdjustmentRepository adjustmentRepository = mock(StockAdjustmentRepository.class);
@@ -86,7 +90,7 @@ class BookServiceTest {
     void unknownBookIs404() {
         when(repository.findById(7L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.get(7L))
+        assertThatThrownBy(() -> service.get(7L, LIBRARIAN))
                 .extracting(BookServiceTest::codeOf)
                 .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
     }
@@ -269,7 +273,7 @@ class BookServiceTest {
             BookEntity book = new BookEntity("Nino_50%", "A", "978-1", 1, NOW);
             when(repository.searchByText(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(book), pageable, 1));
 
-            PageResponse<BookResponseV1> page = service.search("  978-NINO_50% ", true, pageable);
+            PageResponse<BookResponseV1> page = service.search("  978-NINO_50% ", true, LIBRARIAN, pageable);
 
             verify(repository).searchByText("%978-nino\\_50\\%%", "%978nino\\_50\\%%", true, pageable);
             assertThat(page.content()).extracting(BookResponseV1::title).containsExactly("Nino_50%");
@@ -281,8 +285,8 @@ class BookServiceTest {
         void blankOrMissingQueryListsWithoutTextFilter(String q) {
             when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-            service.search(q, false, pageable);
-            service.search(null, null, pageable);
+            service.search(q, false, LIBRARIAN, pageable);
+            service.search(null, null, LIBRARIAN, pageable);
 
             verify(repository).findAllFiltered(false, pageable);
             verify(repository).findAllFiltered(null, pageable);
@@ -293,9 +297,25 @@ class BookServiceTest {
         void hyphenOnlyQuerySearchesTitleAndAuthorButNotTheIsbn() {
             when(repository.searchByText(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-            service.search("-", null, pageable);
+            service.search("-", null, LIBRARIAN, pageable);
 
             verify(repository).searchByText("%-%", null, null, pageable);
         }
+    }
+
+    @Test
+    void aMemberNeverSeesArchivedBooks() {
+        PageRequest pageable = PageRequest.of(0, 20, Sort.by("id"));
+        when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        BookEntity archived = new BookEntity("Old", "A", null, 1, NOW);
+        org.springframework.test.util.ReflectionTestUtils.setField(archived, "archived", true);
+        when(repository.findById(ID)).thenReturn(Optional.of(archived));
+
+        service.search(null, true, MEMBER, pageable);
+
+        verify(repository).findAllFiltered(false, pageable);
+        assertThatThrownBy(() -> service.get(ID, MEMBER))
+                .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.BOOK_NOT_FOUND);
+        assertThat(service.get(ID, LIBRARIAN).archived()).isTrue();
     }
 }

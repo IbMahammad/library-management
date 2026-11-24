@@ -76,6 +76,12 @@ public final class Db {
                 fullName, email, active);
     }
 
+    /** Login account; {@code memberId} is null for a LIBRARIAN. */
+    public long appUser(String username, String passwordHash, String role, Long memberId, boolean enabled) {
+        return queryLong("INSERT INTO app_user (username, password_hash, role, member_id, enabled) VALUES (?, ?, ?, ?, ?) "
+                + "RETURNING id", username, passwordHash, role, memberId, enabled);
+    }
+
     public long inactiveMember() {
         int n = SEQ.incrementAndGet();
         return member("Inactive Member " + n, "inactive" + n + "@example.az", false);

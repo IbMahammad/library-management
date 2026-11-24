@@ -40,6 +40,12 @@ public final class LocalEmbeddedApp {
         }
         // Dev profile: Liquibase loads the seed data (logins documented in README.md).
         appArgs.add("--spring.profiles.active=dev");
+        // Without JWT_SECRET the app refuses to start; this throwaway launcher then signs with a random per-run key.
+        if (System.getenv("JWT_SECRET") == null) {
+            byte[] random = new byte[48];
+            new java.security.SecureRandom().nextBytes(random);
+            appArgs.add("--library.security.jwt-secret=" + java.util.Base64.getEncoder().encodeToString(random));
+        }
 
         ConfigurableApplicationContext context = new SpringApplicationBuilder(Application.class)
                 .run(appArgs.toArray(String[]::new));

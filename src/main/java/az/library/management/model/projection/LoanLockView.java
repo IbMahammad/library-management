@@ -10,5 +10,7 @@ public interface LoanLockView {
 
     Long getBookId();
 
+    Long getMemberId();
+
     LoanStatus getStatus();
 }

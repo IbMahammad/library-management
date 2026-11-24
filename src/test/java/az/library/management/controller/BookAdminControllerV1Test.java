@@ -284,7 +284,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void searchPassesQueryArchivedFilterAndIdAscendingPaging() throws Exception {
-        given(bookService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(ARCHIVED), 1, 5, 6, 2));
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(ARCHIVED), 1, 5, 6, 2));
 
         mvc.perform(get("/api/v1/books").param("q", "Nino 50%").param("archived", "true")
                         .param("page", "1").param("size", "5"))
@@ -296,7 +296,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.totalPages").value(2));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(bookService).search(eq("Nino 50%"), eq(Boolean.TRUE), captor.capture());
+        verify(bookService).search(eq("Nino 50%"), eq(Boolean.TRUE), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
         assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
@@ -304,23 +304,23 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void searchPassesArchivedFalseAndNoQuery() throws Exception {
-        given(bookService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
 
         mvc.perform(get("/api/v1/books").param("archived", "false"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isEmpty());
 
-        verify(bookService).search(isNull(), eq(Boolean.FALSE), any());
+        verify(bookService).search(isNull(), eq(Boolean.FALSE), any(), any());
     }
 
     @Test
     void searchAcceptsAQueryOfExactly100Characters() throws Exception {
-        given(bookService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
         String q = "q".repeat(100);
 
         mvc.perform(get("/api/v1/books").param("q", q)).andExpect(status().isOk());
 
-        verify(bookService).search(eq(q), isNull(), any());
+        verify(bookService).search(eq(q), isNull(), any(), any());
     }
 
     @Test
@@ -333,7 +333,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.errors[0].message").value("Uzunluq 100 simvoldan çox ola bilməz"))
                 .andReturn();
         assertNoLeak(result);
-        verify(bookService, never()).search(any(), any(), any());
+        verify(bookService, never()).search(any(), any(), any(), any());
     }
 
     @ParameterizedTest
@@ -347,7 +347,7 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
                         .value("İcazə verilməyən simvollar var (idarəetmə simvolları və ya yanlış Unicode)"))
                 .andReturn();
         assertNoLeak(result);
-        verify(bookService, never()).search(any(), any(), any());
+        verify(bookService, never()).search(any(), any(), any(), any());
     }
 
     @ParameterizedTest
@@ -360,6 +360,6 @@ class BookAdminControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.errors[0].message").value("Dəyərin tipi və ya formatı yanlışdır"))
                 .andReturn();
         assertNoLeak(result);
-        verify(bookService, never()).search(any(), any(), any());
+        verify(bookService, never()).search(any(), any(), any(), any());
     }
 }

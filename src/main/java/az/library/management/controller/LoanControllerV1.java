@@ -5,6 +5,9 @@ import az.library.management.model.request.LoanCreateRequestV1;
 import az.library.management.model.response.LoanResponseV1;
 import az.library.management.model.response.PageResponse;
 import az.library.management.service.LoanService;
+import az.library.management.security.CurrentUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -41,7 +44,8 @@ public class LoanControllerV1 {
     @Operation(operationId = "borrowBook", summary = "Borrow a book",
             description = "Creates an ACTIVE loan with borrowDate = today (Asia/Baku) and takes one copy off the shelf. "
                     + "Checked in this order: member exists, member is active, book exists, book is not archived, "
-                    + "a copy is available, the member has fewer than 3 ACTIVE loans. A 409 means nothing was changed.")
+                    + "a copy is available, the member has fewer than 3 ACTIVE loans. A 409 means nothing was changed. "
+                    + "A MEMBER may only borrow for their own memberId (otherwise 403).")
     @ApiResponse(responseCode = "201", description = "Loan created",
             headers = @Header(name = "Location", description = "URL of the new loan", schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND or BOOK_NOT_FOUND")
@@ -49,8 +53,9 @@ public class LoanControllerV1 {
             + "BOOK_UNAVAILABLE (\"Kitab hal-hazırda mövcud deyil\") or "
             + "LOAN_LIMIT_REACHED (\"Maksimum götürmə limitinə çatmısınız\")")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<LoanResponseV1> borrow(@Valid @RequestBody LoanCreateRequestV1 request) {
-        LoanResponseV1 created = loanService.borrow(request);
+    public ResponseEntity<LoanResponseV1> borrow(@Valid @RequestBody LoanCreateRequestV1 request,
+                                                 @AuthenticationPrincipal Jwt jwt) {
+        LoanResponseV1 created = loanService.borrow(request, CurrentUser.from(jwt));
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -58,25 +63,30 @@ public class LoanControllerV1 {
 
     @Operation(operationId = "returnLoan", summary = "Return a borrowed book",
             description = "Marks an ACTIVE loan RETURNED with returnDate = today (Asia/Baku) and puts the copy back. "
-                    + "Works for archived books and inactive members too. No request body.")
+                    + "Works for archived books and inactive members too. No request body. A MEMBER may only return "
+                    + "their own loans (otherwise 403).")
     @ApiResponse(responseCode = "200", description = "OK")
     @ApiResponse(responseCode = "404", description = "LOAN_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "LOAN_ALREADY_RETURNED (\"Bu kitab artıq qaytarılıb\"); "
             + "the original returnDate is kept")
     @PostMapping("/{id}/return")
-    public LoanResponseV1 returnLoan(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
-        return loanService.returnLoan(id);
+    public LoanResponseV1 returnLoan(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                                     @AuthenticationPrincipal Jwt jwt) {
+        return loanService.returnLoan(id, CurrentUser.from(jwt));
     }
 
     @Operation(operationId = "getLoan", summary = "Get a loan by id")
     @ApiResponse(responseCode = "200", description = "OK")
     @ApiResponse(responseCode = "404", description = "LOAN_NOT_FOUND")
     @GetMapping("/{id}")
-    public LoanResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
-        return loanService.get(id);
+    public LoanResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                              @AuthenticationPrincipal Jwt jwt) {
+        return loanService.get(id, CurrentUser.from(jwt));
     }
 
-    @Operation(operationId = "listLoans", summary = "List loans", description = "Paged, ordered by id ascending.")
+    @Operation(operationId = "listLoans", summary = "List loans",
+            description = "Paged, ordered by id ascending. A MEMBER sees only their own loans; asking for another "
+                    + "memberId is 403.")
     @GetMapping
     public PageResponse<LoanResponseV1> list(
             @Parameter(description = "Only loans of this member")
@@ -86,7 +96,8 @@ public class LoanControllerV1 {
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "{validation.min}") @Max(value = Paging.MAX_PAGE, message = "{validation.max}") int page,
             @RequestParam(name = "size", defaultValue = "20")
-            @Min(value = 1, message = "{validation.min}") @Max(value = Paging.MAX_SIZE, message = "{validation.max}") int size) {
-        return loanService.list(memberId, status, Paging.byIdAscending(page, size));
+            @Min(value = 1, message = "{validation.min}") @Max(value = Paging.MAX_SIZE, message = "{validation.max}") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        return loanService.list(memberId, status, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
     }
 }

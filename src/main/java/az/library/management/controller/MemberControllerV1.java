@@ -6,6 +6,9 @@ import az.library.management.model.request.TextRules;
 import az.library.management.model.response.MemberResponseV1;
 import az.library.management.model.response.PageResponse;
 import az.library.management.service.MemberService;
+import az.library.management.security.CurrentUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -56,6 +59,13 @@ public class MemberControllerV1 {
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    @Operation(operationId = "getMyMember", summary = "The logged-in member's own record (MEMBER only)")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @GetMapping("/me")
+    public MemberResponseV1 me(@AuthenticationPrincipal Jwt jwt) {
+        return memberService.me(CurrentUser.from(jwt));
     }
 
     @Operation(operationId = "getMember", summary = "Get a member by id")

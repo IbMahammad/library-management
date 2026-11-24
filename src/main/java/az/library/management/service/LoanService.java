@@ -13,6 +13,7 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
+import az.library.management.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,7 @@ import java.time.LocalDate;
 /**
  * Borrow and return. Each runs in one READ COMMITTED transaction and locks rows in a fixed order (member then book,
  * loan then book), so concurrent requests never oversell, never exceed the member limit and never deadlock.
- * The full reasoning is in docs/design/transactions.md.
+ * The full reasoning is in docs/design/transactions.md. A MEMBER may only borrow, return and read their own loans.
  */
 @Service
 @RequiredArgsConstructor
@@ -40,9 +41,13 @@ public class LoanService {
 
     // READ COMMITTED is required: step 4 must see loans committed while we waited for the member lock.
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponseV1 borrow(LoanCreateRequestV1 request) {
+    public LoanResponseV1 borrow(LoanCreateRequestV1 request, CurrentUser user) {
         long memberId = request.memberId();
         long bookId = request.bookId();
+        // A member borrows only for themselves; a librarian for anyone.
+        if (!user.mayActFor(memberId)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
 
         // 1. Lock the member: borrows of the same member now run one after another, on every instance.
         boolean memberActive = memberRepository.lockById(memberId)
@@ -80,10 +85,13 @@ public class LoanService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponseV1 returnLoan(long loanId) {
+    public LoanResponseV1 returnLoan(long loanId, CurrentUser user) {
         // 1. Lock the loan: a concurrent second return waits here and then sees RETURNED.
         LoanLockView loan = loanRepository.lockById(loanId)
                 .orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
+        if (!user.mayActFor(loan.getMemberId())) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
 
         // 2. Only an ACTIVE loan can be returned; a returned loan keeps its original return date.
         if (loan.getStatus() != LoanStatus.ACTIVE) {
@@ -101,14 +109,23 @@ public class LoanService {
     }
 
     @Transactional(readOnly = true)
-    public LoanResponseV1 get(long id) {
-        return loanRepository.findById(id)
-                .map(LoanService::toResponse)
-                .orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
+    public LoanResponseV1 get(long id, CurrentUser user) {
+        LoanEntity loan = loanRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
+        if (!user.mayActFor(loan.getMember().getId())) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        return toResponse(loan);
     }
 
+    /** A librarian lists any loans; a member only their own (asking for another member's loans is 403). */
     @Transactional(readOnly = true)
-    public PageResponse<LoanResponseV1> list(Long memberId, LoanStatus status, Pageable pageable) {
+    public PageResponse<LoanResponseV1> list(Long memberId, LoanStatus status, CurrentUser user, Pageable pageable) {
+        if (!user.isLibrarian()) {
+            if (memberId != null && !memberId.equals(user.memberId())) {
+                throw new ApiException(ErrorCode.FORBIDDEN);
+            }
+            memberId = user.memberId();
+        }
         return PageResponse.from(loanRepository.search(memberId, status, pageable), LoanService::toResponse);
     }
 
