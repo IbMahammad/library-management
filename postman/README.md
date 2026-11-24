@@ -1,27 +1,49 @@
-# Postman collection
+# Postman
 
-`library-management.postman_collection.json` (Postman v2.1) is a walkthrough of the API's acceptance scenarios.
-Each run creates its own data: e-mails are unique per run, and generated ids are stored in collection variables.
-You can re-run it as often as you like without editing anything.
+- `library-management.postman_collection.json`: the collection
+- `library-management.postman_environment.json`: environment "Library Management - local dev" (base URL, dev logins,
+  token variables)
 
-| Folder | What it proves |
-|---|---|
-| 1. First run | Borrowing a one-copy book sets stock to 0. A second borrow gets `409` with "Kitab hal-hazırda mövcud deyil". Returning sets stock back to 1. A second return gets `409 LOAN_ALREADY_RETURNED` and keeps the original `returnDate`. |
-| 2. Member limit | A member gets three `201`s. The fourth borrow of a book that is still on the shelf gets `409` with "Maksimum götürmə limitinə çatmısınız", and that book's stock is unchanged. |
-| 3. Errors & i18n | Validation `400`. Server-owned fields give `400 MALFORMED_REQUEST`. Unknown ids give `404`. A non-numeric id gives `400`. `Accept-Language: en` returns English messages. Run this folder after folder 2. |
-| 4. Administration | Self-contained. Edit a book (stock unchanged; `availableCopies` in the body is `400`), add copies and withdraw only shelf copies (`409 NOT_ENOUGH_AVAILABLE_COPIES` when a copy is borrowed), read the stock history, archive (`409 BOOK_ARCHIVED` on borrow, the loan can still be returned), deactivate a member (`409 MEMBER_INACTIVE`, English message), edit a member, search, delete only records without history (`409 *_HAS_HISTORY`, `204` for a fresh record). Not admin-only: there is no authentication. |
+## Use it
 
-The collection variable `baseUrl` defaults to `http://localhost:8080`. Run the folders in order.
+1. Start the API with the **dev profile** on a **fresh database** (the collection relies on the seed data):
+   - Docker: `docker compose down -v` then `docker compose up --build -d`, or
+   - without Docker: `.\gradlew.bat runLocalEmbeddedApp` (embedded PostgreSQL, seeded every start).
+2. Import both files in Postman and select the environment.
+3. Run the whole collection with the Collection Runner, top to bottom.
 
-## Running from the command line (PowerShell)
+Folders: **Auth** → **Books** → **Members** → **Loans** → **Security negative tests**.
 
-1. Start the API against any PostgreSQL 18 instance (for example `docker compose up -d` after `Copy-Item .env.example .env`), or without Docker:
-   `.\gradlew.bat runLocalEmbeddedApp` (embedded PostgreSQL, test-only data; wait for "LocalEmbeddedApp READY on port 8080").
-2. Run the collection (Node.js required; `npx.cmd` avoids PowerShell's script execution policy blocking `npx.ps1`):
+- "Login as librarian" and "Login as member" store `librarianToken` and `memberToken` in the environment. Every
+  request uses `Bearer {{librarianToken}}` (collection auth) unless it says otherwise; member requests override it
+  with `{{memberToken}}`.
+- Every request checks the status code and the key fields; errors are checked for `application/problem+json` and the
+  exact `code` (and the Azerbaijani/English `detail` where the business rules name it).
+- Negative cases: no or invalid token → 401, member on an admin endpoint → 403, member borrowing for another member
+  → 403, member returning someone else's loan → 403, 0-stock book → 409 `BOOK_UNAVAILABLE`, 4th loan → 409
+  `LOAN_LIMIT_REACHED`, double return → 409 `LOAN_ALREADY_RETURNED`, archived book → 409 `BOOK_ARCHIVED`, inactive
+  member → 409 `MEMBER_INACTIVE`, duplicate ISBN / e-mail → 409.
+- New books and members get unique names (`{{$timestamp}}`) and every borrowed copy is returned, so the collection
+  can run again on the same database.
+
+## Dev logins (seed data, development only)
+
+| Username | Password | Role | Member |
+|---|---|---|---|
+| `librarian` | `Librarian123!` | LIBRARIAN | – |
+| `aysel` | `Member123!` | MEMBER | 1 Aysel Məmmədova (no active loan) |
+| `rashad` | `Member123!` | MEMBER | 2 Rəşad Əliyev (3 active loans, one overdue) |
+| `elvin` | `Member123!` | MEMBER | 4 Elvin Quliyev |
+
+Member 3 (Leyla Həsənova) is inactive and has no login. Seeded books: 1 "Əli və Nino" (2 of 3 on the shelf),
+2 "Dəli Kür" (0 of 1), 3 "Ölüm hökmü" (4 of 5), 4 "Köhnə kataloq" (archived).
+
+## Command line (newman)
 
 ```powershell
-npx.cmd --yes newman run postman\library-management.postman_collection.json
+npx.cmd --yes newman run postman\library-management.postman_collection.json `
+  -e postman\library-management.postman_environment.json
 ```
 
-3. Stop the embedded launcher cleanly with `New-Item build\local-embedded-app.stop` (closes the app and the
-   embedded PostgreSQL; Ctrl+C on Windows can leave `postgres.exe` running).
+The "wrong password" request counts as a failed login for `elvin`; after 5 runs within 15 minutes that one request
+answers 429 instead of 401 (the rate limit). Restarting the app clears the counter.
