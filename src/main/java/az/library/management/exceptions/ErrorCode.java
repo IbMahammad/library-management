@@ -30,6 +30,12 @@ public enum ErrorCode {
     LOAN_ALREADY_RETURNED(HttpStatus.CONFLICT),
     MEMBER_EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT),
     BOOK_ISBN_ALREADY_EXISTS(HttpStatus.CONFLICT),
+    BOOK_ARCHIVED(HttpStatus.CONFLICT),
+    MEMBER_INACTIVE(HttpStatus.CONFLICT),
+    BOOK_HAS_HISTORY(HttpStatus.CONFLICT),
+    MEMBER_HAS_HISTORY(HttpStatus.CONFLICT),
+    NOT_ENOUGH_AVAILABLE_COPIES(HttpStatus.CONFLICT),
+    TOTAL_COPIES_LIMIT_EXCEEDED(HttpStatus.CONFLICT),
 
     // 5xx — infrastructure (never reported as a business conflict)
     CONCURRENCY_TIMEOUT(HttpStatus.SERVICE_UNAVAILABLE),

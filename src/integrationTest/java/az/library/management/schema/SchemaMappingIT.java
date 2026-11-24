@@ -4,10 +4,14 @@ import az.library.management.model.entity.BooksEntity;
 import az.library.management.model.entity.LoansEntity;
 import az.library.management.model.enums.LoanStatus;
 import az.library.management.model.entity.MembersEntity;
+import az.library.management.model.entity.StockAdjustmentsEntity;
+import az.library.management.model.enums.StockAdjustmentType;
 import az.library.management.repository.BooksRepository;
+import az.library.management.model.projection.BookLockView;
 import az.library.management.model.projection.LoanLockView;
 import az.library.management.repository.LoansRepository;
 import az.library.management.repository.MembersRepository;
+import az.library.management.repository.StockAdjustmentsRepository;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -44,6 +48,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -78,6 +83,8 @@ class SchemaMappingIT {
     private MembersRepository memberRepository;
     @Autowired
     private LoansRepository loanRepository;
+    @Autowired
+    private StockAdjustmentsRepository adjustmentRepository;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -121,7 +128,11 @@ class SchemaMappingIT {
                 "library:003-create-table-loan",
                 "library:004-create-index-loan-member-active-slot",
                 "library:005-create-index-loan-member-id-id",
-                "library:006-create-index-loan-book-id");
+                "library:006-create-index-loan-book-id",
+                "library:007-add-book-archived",
+                "library:008-add-member-active",
+                "library:009-allow-zero-total-copies",
+                "library:010-create-table-book-stock-adjustment");
         assertThat(jdbc.queryForObject("SHOW server_version", String.class)).startsWith("18.");
     }
 
@@ -140,7 +151,12 @@ class SchemaMappingIT {
                 "db/changelog/changes/003-loan.sql::003-create-table-loan",
                 "db/changelog/changes/003-loan.sql::004-create-index-loan-member-active-slot",
                 "db/changelog/changes/003-loan.sql::005-create-index-loan-member-id-id",
-                "db/changelog/changes/003-loan.sql::006-create-index-loan-book-id");
+                "db/changelog/changes/003-loan.sql::006-create-index-loan-book-id",
+                // V5+ use their physical path (no logicalFilePath).
+                "db/changelog/changes/V5__add_admin_features.yaml::007-add-book-archived",
+                "db/changelog/changes/V5__add_admin_features.yaml::008-add-member-active",
+                "db/changelog/changes/V5__add_admin_features.yaml::009-allow-zero-total-copies",
+                "db/changelog/changes/V5__add_admin_features.yaml::010-create-table-book-stock-adjustment");
     }
 
     @Test
@@ -152,7 +168,7 @@ class SchemaMappingIT {
                        || CASE WHEN is_nullable = 'NO' THEN ' not null' ELSE ' null' END
                        || coalesce(' identity ' || identity_generation, '')
                 FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name IN ('book', 'member', 'loan')
+                WHERE table_schema = 'public' AND table_name IN ('book', 'member', 'loan', 'book_stock_adjustment')
                 ORDER BY table_name, ordinal_position
                 """, String.class);
         assertThat(columns).containsExactly(
@@ -163,6 +179,15 @@ class SchemaMappingIT {
                 "book.total_copies integer not null",
                 "book.available_copies integer not null",
                 "book.created_at timestamp with time zone not null",
+                "book.archived boolean not null",
+                "book_stock_adjustment.id bigint not null identity ALWAYS",
+                "book_stock_adjustment.book_id bigint not null",
+                "book_stock_adjustment.type character varying(16) not null",
+                "book_stock_adjustment.copies integer not null",
+                "book_stock_adjustment.reason character varying(500) not null",
+                "book_stock_adjustment.total_copies_after integer not null",
+                "book_stock_adjustment.available_copies_after integer not null",
+                "book_stock_adjustment.created_at timestamp with time zone not null",
                 "loan.id bigint not null identity ALWAYS",
                 "loan.book_id bigint not null",
                 "loan.member_id bigint not null",
@@ -174,7 +199,22 @@ class SchemaMappingIT {
                 "member.id bigint not null identity ALWAYS",
                 "member.full_name character varying(255) not null",
                 "member.email character varying(254) not null",
-                "member.created_at timestamp with time zone not null");
+                "member.created_at timestamp with time zone not null",
+                "member.active boolean not null");
+    }
+
+    @Test
+    void newFlagsHaveDefaultsSoExistingRowsAndPlainInsertsStayValid() {
+        assertThat(jdbc.queryForList("""
+                SELECT table_name || '.' || column_name || ' default ' || column_default
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND column_name IN ('archived', 'active')
+                ORDER BY table_name
+                """, String.class)).containsExactly("book.archived default false", "member.active default true");
+        long bookId = newBook(1, 1);
+        long memberId = newMember();
+        assertThat(jdbc.queryForObject("SELECT archived FROM book WHERE id = ?", Boolean.class, bookId)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT active FROM member WHERE id = ?", Boolean.class, memberId)).isTrue();
     }
 
     @Test
@@ -183,13 +223,14 @@ class SchemaMappingIT {
         List<String> constraints = jdbc.queryForList("""
                 SELECT conrelid::regclass || ' ' || contype::text || ' ' || conname
                 FROM pg_constraint
-                WHERE conrelid IN ('book'::regclass, 'member'::regclass, 'loan'::regclass) AND contype <> 'n'
+                WHERE conrelid IN ('book'::regclass, 'member'::regclass, 'loan'::regclass,
+                                   'book_stock_adjustment'::regclass) AND contype <> 'n'
                 ORDER BY 1
                 """, String.class);
         assertThat(constraints).containsExactlyInAnyOrder(
                 "book p pk_book",
                 "book u uq_book_isbn",
-                "book c ck_book_total_copies_positive",
+                "book c ck_book_total_copies_non_negative",
                 "book c ck_book_available_copies_non_negative",
                 "book c ck_book_available_copies_le_total",
                 "member p pk_member",
@@ -200,11 +241,16 @@ class SchemaMappingIT {
                 "loan f fk_loan_member",
                 "loan c ck_loan_status",
                 "loan c ck_loan_active_slot_range",
-                "loan c ck_loan_status_return_date");
+                "loan c ck_loan_status_return_date",
+                "book_stock_adjustment p pk_book_stock_adjustment",
+                "book_stock_adjustment f fk_book_stock_adjustment_book",
+                "book_stock_adjustment c ck_book_stock_adjustment_type",
+                "book_stock_adjustment c ck_book_stock_adjustment_copies",
+                "book_stock_adjustment c ck_book_stock_adjustment_after");
 
         List<String> indexes = jdbc.queryForList("""
                 SELECT tablename || ' ' || indexdef FROM pg_indexes
-                WHERE schemaname = 'public' AND tablename IN ('book', 'member', 'loan')
+                WHERE schemaname = 'public' AND tablename IN ('book', 'member', 'loan', 'book_stock_adjustment')
                 """, String.class);
         assertThat(indexes).containsExactlyInAnyOrder(
                 "book CREATE UNIQUE INDEX pk_book ON public.book USING btree (id)",
@@ -215,11 +261,16 @@ class SchemaMappingIT {
                 "loan CREATE UNIQUE INDEX uq_loan_member_active_slot ON public.loan USING btree (member_id, active_slot)"
                         + " WHERE ((status)::text = 'ACTIVE'::text)",
                 "loan CREATE INDEX ix_loan_member_id_id ON public.loan USING btree (member_id, id)",
-                "loan CREATE INDEX ix_loan_book_id ON public.loan USING btree (book_id)");
+                "loan CREATE INDEX ix_loan_book_id ON public.loan USING btree (book_id)",
+                "book_stock_adjustment CREATE UNIQUE INDEX pk_book_stock_adjustment ON public.book_stock_adjustment"
+                        + " USING btree (id)",
+                "book_stock_adjustment CREATE INDEX ix_book_stock_adjustment_book_id_id ON public.book_stock_adjustment"
+                        + " USING btree (book_id, id)");
 
         Map<String, Object> fkActions = jdbc.queryForMap("""
                 SELECT string_agg(DISTINCT confupdtype::text, ',') AS upd, string_agg(DISTINCT confdeltype::text, ',') AS del
-                FROM pg_constraint WHERE conrelid = 'loan'::regclass AND contype = 'f'
+                FROM pg_constraint
+                WHERE conrelid IN ('loan'::regclass, 'book_stock_adjustment'::regclass) AND contype = 'f'
                 """);
         assertThat(fkActions).containsEntry("upd", "r").containsEntry("del", "r"); // r = RESTRICT
     }
@@ -228,7 +279,8 @@ class SchemaMappingIT {
     void everyForeignKeyColumnLeadsAnIndex() {
         List<String> unindexed = jdbc.queryForList("""
                 SELECT c.conname FROM pg_constraint c
-                WHERE c.contype = 'f' AND c.conrelid IN ('book'::regclass, 'member'::regclass, 'loan'::regclass)
+                WHERE c.contype = 'f' AND c.conrelid IN ('book'::regclass, 'member'::regclass, 'loan'::regclass,
+                                                         'book_stock_adjustment'::regclass)
                   AND NOT EXISTS (SELECT 1 FROM pg_index i
                                   WHERE i.indrelid = c.conrelid AND i.indpred IS NULL AND i.indkey[0] = c.conkey[1])
                 """, String.class);
@@ -247,6 +299,12 @@ class SchemaMappingIT {
         assertThat(plan("SELECT 1 FROM loan WHERE book_id = 42")).contains("ix_loan_book_id");
         assertThat(plan("SELECT 1 FROM book WHERE isbn = 'X' LIMIT 1")).contains("uq_book_isbn");
         assertThat(plan("SELECT 1 FROM member WHERE email = 'x@y.z' LIMIT 1")).contains("uq_member_email");
+        // GET /books/{id}/stock-adjustments (book_id = ? ORDER BY id, paged): ordered index scan, no sort.
+        assertThat(plan("SELECT id FROM book_stock_adjustment WHERE book_id = 42 ORDER BY id LIMIT 20"))
+                .contains("ix_book_stock_adjustment_book_id_id").doesNotContain("Sort");
+        // existsByBookId and the FK RESTRICT check on DELETE FROM book.
+        assertThat(plan("SELECT 1 FROM book_stock_adjustment WHERE book_id = 42 LIMIT 1"))
+                .contains("ix_book_stock_adjustment_book_id_id");
     }
 
     @Test
@@ -260,11 +318,23 @@ class SchemaMappingIT {
                     .findCorrectDatabaseImplementation(new JdbcConnection(connection));
             Scope.child(Scope.Attr.resourceAccessor.name(), new ClassLoaderResourceAccessor(), () -> {
                 liquibase("update", database, Map.of());
+                assertThat(tableCount(connection)).isEqualTo(4);
+                assertThat(columnExists(connection, "book", "archived")).isTrue();
+                // Rolling back only V5 restores the V1-V4 shape (including the old total_copies >= 1 rule).
+                liquibase("rollbackCount", database, Map.of("count", 4));
                 assertThat(tableCount(connection)).isEqualTo(3);
-                liquibase("rollbackCount", database, Map.of("count", 6));
+                assertThat(columnExists(connection, "book", "archived")).isFalse();
+                assertThat(columnExists(connection, "member", "active")).isFalse();
+                assertThat(constraintNames(connection, "book")).contains("ck_book_total_copies_positive")
+                        .doesNotContain("ck_book_total_copies_non_negative");
+                liquibase("update", database, Map.of());
+                assertThat(tableCount(connection)).isEqualTo(4);
+                liquibase("rollbackCount", database, Map.of("count", 10));
                 assertThat(tableCount(connection)).isZero();
                 liquibase("update", database, Map.of());
-                assertThat(tableCount(connection)).isEqualTo(3);
+                assertThat(tableCount(connection)).isEqualTo(4);
+                assertThat(constraintNames(connection, "book")).contains("ck_book_total_copies_non_negative")
+                        .doesNotContain("ck_book_total_copies_positive");
             });
         }
     }
@@ -286,10 +356,19 @@ class SchemaMappingIT {
         assertThat(reloaded.getIsbn()).isEqualTo(isbn);
 
         jdbc.update("UPDATE book SET available_copies = 2 WHERE id = ?", id); // available != total
-        Optional<Integer> available = tx(() -> bookRepository.lockAvailableCopiesById(id));
-        assertThat(available).contains(2);
-        assertThat((Object) available.orElseThrow()).isInstanceOf(Integer.class);
-        assertThat(tx(() -> bookRepository.lockAvailableCopiesById(Long.MAX_VALUE))).isEmpty();
+        BookLockView locked = tx(() -> bookRepository.lockById(id)).orElseThrow();
+        assertThat(locked.getAvailableCopies()).isEqualTo(2);
+        assertThat(locked.getTotalCopies()).isEqualTo(5);
+        assertThat(locked.isArchived()).isFalse();
+        assertThat(tx(() -> bookRepository.lockById(Long.MAX_VALUE))).isEmpty();
+        jdbc.update("UPDATE book SET archived = true WHERE id = ?", id);
+        BookLockView archived = tx(() -> bookRepository.lockById(id)).orElseThrow();
+        assertThat(archived.isArchived()).as("projection maps archived").isTrue();
+        assertThat(archived.getAvailableCopies()).isEqualTo(2);
+        assertThat(archived.getTotalCopies()).isEqualTo(5);
+        jdbc.update("UPDATE book SET archived = false WHERE id = ?", id);
+        assertThat(tx(() -> bookRepository.existsByIsbnAndIdNot(isbn, id))).as("own row excluded").isFalse();
+        assertThat(tx(() -> bookRepository.existsByIsbnAndIdNot(isbn, id + 1_000_000))).isTrue();
 
         assertThat(tx(() -> bookRepository.decrementAvailableCopies(id))).isEqualTo(1);
         assertThat(tx(() -> bookRepository.decrementAvailableCopies(id))).isEqualTo(1);
@@ -329,6 +408,7 @@ class SchemaMappingIT {
             ReflectionTestUtils.setField(book, "title", "After"); // control: updatable column IS written
             ReflectionTestUtils.setField(book, "availableCopies", 0);
             ReflectionTestUtils.setField(book, "totalCopies", 99);
+            ReflectionTestUtils.setField(book, "archived", true);
             LoansEntity loan = loanRepository.findById(loanId).orElseThrow();
             ReflectionTestUtils.setField(loan, "status", LoanStatus.RETURNED);
             ReflectionTestUtils.setField(loan, "returnDate", TODAY);
@@ -336,8 +416,9 @@ class SchemaMappingIT {
             entityManager.flush();
             return null;
         });
-        assertThat(jdbc.queryForMap("SELECT title, total_copies, available_copies FROM book WHERE id = ?", bookId))
-                .containsEntry("title", "After").containsEntry("total_copies", 5).containsEntry("available_copies", 5);
+        assertThat(jdbc.queryForMap("SELECT title, total_copies, available_copies, archived FROM book WHERE id = ?", bookId))
+                .containsEntry("title", "After").containsEntry("total_copies", 5).containsEntry("available_copies", 5)
+                .containsEntry("archived", false);
         assertThat(jdbc.queryForMap("SELECT status, return_date, active_slot FROM loan WHERE id = ?", loanId))
                 .containsEntry("status", "ACTIVE").containsEntry("return_date", null)
                 .containsEntry("active_slot", 1); // pgjdbc returns int2 as Integer
@@ -354,6 +435,125 @@ class SchemaMappingIT {
         tx(() -> bookRepository.saveAndFlush(new BooksEntity("N2", "B", null, 1, NOW)));
     }
 
+    @Test
+    void changeDetailsWritesOnlyMetadataAndCanRemoveTheIsbn() {
+        String isbn = "111-" + SEQ.incrementAndGet();
+        long id = tx(() -> bookRepository.saveAndFlush(new BooksEntity("Old", "Old A", isbn, 4, NOW)).getId());
+        jdbc.update("UPDATE book SET available_copies = 1, archived = true WHERE id = ?", id);
+        tx(() -> {
+            BooksEntity book = bookRepository.findById(id).orElseThrow();
+            book.changeDetails("New", "New A", null);
+            return bookRepository.saveAndFlush(book);
+        });
+        assertThat(jdbc.queryForMap("SELECT title, author, isbn, total_copies, available_copies, archived "
+                + "FROM book WHERE id = ?", id))
+                .containsEntry("title", "New").containsEntry("author", "New A").containsEntry("isbn", null)
+                .containsEntry("total_copies", 4).containsEntry("available_copies", 1).containsEntry("archived", true);
+    }
+
+    @Test
+    void setArchivedReportsRowCountsAndIsIdempotent() {
+        long id = newBook(2, 2);
+        assertThat(tx(() -> bookRepository.setArchived(id, true))).isEqualTo(1);
+        assertThat(tx(() -> bookRepository.setArchived(id, true))).as("repeat still matches the row").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT archived FROM book WHERE id = ?", Boolean.class, id)).isTrue();
+        assertThat(tx(() -> bookRepository.lockById(id)).orElseThrow().isArchived()).isTrue();
+        assertThat(tx(() -> bookRepository.setArchived(id, false))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT archived FROM book WHERE id = ?", Boolean.class, id)).isFalse();
+        assertThat(tx(() -> bookRepository.setArchived(Long.MAX_VALUE, true))).isZero();
+    }
+
+    @Test
+    void addAndWithdrawCopiesChangeBothColumnsUnderTheirGuards() {
+        long id = newBook(5, 3); // 2 copies on loan
+        assertThat(tx(() -> bookRepository.addCopies(id, 4, 10))).isEqualTo(1);
+        assertThat(stock(id)).containsExactly(9, 7);
+        assertThat(tx(() -> bookRepository.addCopies(id, 2, 10))).as("total would be 11 > 10").isZero();
+        assertThat(tx(() -> bookRepository.addCopies(id, 1, 10))).as("exactly the cap").isEqualTo(1);
+        assertThat(stock(id)).containsExactly(10, 8);
+
+        assertThat(tx(() -> bookRepository.withdrawCopies(id, 9))).as("only 8 on the shelf").isZero();
+        assertThat(stock(id)).containsExactly(10, 8);
+        assertThat(tx(() -> bookRepository.withdrawCopies(id, 8))).isEqualTo(1);
+        assertThat(stock(id)).as("borrowed copies stay").containsExactly(2, 0);
+        assertThat(tx(() -> bookRepository.withdrawCopies(id, 1))).isZero();
+
+        long empty = newBook(1, 1);
+        assertThat(tx(() -> bookRepository.withdrawCopies(empty, 1))).as("may reach zero copies").isEqualTo(1);
+        assertThat(stock(empty)).containsExactly(0, 0);
+
+        assertThat(tx(() -> bookRepository.addCopies(Long.MAX_VALUE, 1, 10))).isZero();
+        assertThat(tx(() -> bookRepository.withdrawCopies(Long.MAX_VALUE, 1))).isZero();
+    }
+
+    @Test
+    void deleteBookReportsRowCountsAndIsRestrictedByHistory() {
+        long plain = newBook(1, 1);
+        assertThat(tx(() -> bookRepository.deleteBook(plain))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM book WHERE id = ?", Long.class, plain)).isZero();
+        assertThat(tx(() -> bookRepository.deleteBook(plain))).as("already gone").isZero();
+
+        long withLoan = newBook(1, 1);
+        insertLoan(withLoan, newMember(), "RETURNED", 1, TODAY, TODAY);
+        assertRejected("fk_loan_book", "23001", () -> tx(() -> bookRepository.deleteBook(withLoan)));
+
+        long withAdjustment = newBook(2, 2);
+        insertAdjustment(withAdjustment, "ADD", 1, 3, 3);
+        assertRejected("fk_book_stock_adjustment_book", "23001", () -> tx(() -> bookRepository.deleteBook(withAdjustment)));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM book WHERE id IN (?, ?)", Long.class, withLoan, withAdjustment))
+                .isEqualTo(2);
+    }
+
+    /**
+     * The services turn an FK RESTRICT violation on delete into 409 *_HAS_HISTORY by its SQLSTATE
+     * ({@code ConstraintViolations.isReferencedRowViolation}): RESTRICT reports 23001, for which Hibernate 7.4 extracts no
+     * constraint name, so matching by name would silently turn the backstop into a 500. This pins what the real
+     * translated exception carries.
+     */
+    @Test
+    void restrictViolationOnDeleteCarriesTheSqlStateTheServicesMatch() {
+        long book = newBook(1, 1);
+        long member = newMember();
+        insertLoan(book, member, "RETURNED", 1, TODAY, TODAY);
+        long bookWithAdjustment = newBook(2, 2);
+        insertAdjustment(bookWithAdjustment, "ADD", 1, 3, 3);
+
+        assertRestrictViolation(catchThrowable(() -> tx(() -> bookRepository.deleteBook(book))));
+        assertRestrictViolation(catchThrowable(() -> tx(() -> bookRepository.deleteBook(bookWithAdjustment))));
+        assertRestrictViolation(catchThrowable(() -> tx(() -> memberRepository.deleteMember(member))));
+    }
+
+    @Test
+    void bookSearchMatchesTitleAuthorAndHyphenFreeIsbnWithEscapedWildcards() {
+        String token = "zq" + SEQ.incrementAndGet() + "k";
+        int n = SEQ.incrementAndGet();
+        String isbn = "555-" + n + "-77";
+        long percent = insertBook(token.toUpperCase() + " 50% off", "Writer", null, false);
+        long noPercent = insertBook(token + " 500 off", "Writer", null, false);
+        long underscore = insertBook(token + " a_b", "Writer", null, false);
+        long noUnderscore = insertBook(token + " axb", "Writer", null, false);
+        long byAuthor = insertBook("Untitled", token + "-author", null, false);
+        long byIsbn = insertBook("Numbered", "Writer", isbn, false);
+        long archived = insertBook(token + " archived", "Writer", null, true);
+
+        assertThat(searchBooks(like(token + " 50%"), null, null)).containsExactly(percent);
+        assertThat(searchBooks(like(token + " a_b"), null, null)).containsExactly(underscore);
+        assertThat(searchBooks(like(token.toUpperCase()), null, null))
+                .containsExactly(percent, noPercent, underscore, noUnderscore, byAuthor, archived);
+        assertThat(searchBooks(like(token + "-AUTHOR"), null, null)).containsExactly(byAuthor);
+        // ISBN: both the stored value and the query are compared without hyphens.
+        assertThat(searchBooks(like("5-" + n + "-7"), like("5" + n + "7"), null)).containsExactly(byIsbn);
+        assertThat(searchBooks(like("555" + n + "77"), like("555" + n + "77"), null)).containsExactly(byIsbn);
+        // Archived filter, alone and combined with text.
+        assertThat(searchBooks(like(token), like(token), true)).containsExactly(archived);
+        assertThat(searchBooks(like(token), like(token), false))
+                .containsExactly(percent, noPercent, underscore, noUnderscore, byAuthor);
+        assertThat(searchBooks(null, null, true)).contains(archived).doesNotContain(percent, byIsbn);
+        assertThat(searchBooks(null, null, null)).contains(archived, percent, byIsbn);
+        assertThat(tx(() -> bookRepository.search(like(token), like(token), null, PageRequest.of(0, 2, Sort.by("id"))))
+                .getTotalElements()).as("count query").isEqualTo(6);
+    }
+
     // ---------------------------------------------------------------------------------------- MembersRepository
 
     @Test
@@ -364,14 +564,121 @@ class SchemaMappingIT {
         assertThat(tx(() -> memberRepository.existsByEmail(email))).isTrue();
         assertThat(tx(() -> memberRepository.existsByEmail("nobody@example.test"))).isFalse();
 
-        Optional<Long> locked = tx(() -> memberRepository.lockById(id));
-        assertThat(locked).isPresent();
-        assertThat((Object) locked.get()).isInstanceOf(Long.class).isEqualTo(id);
+        Optional<Boolean> locked = tx(() -> memberRepository.lockById(id));
+        assertThat(locked).contains(true);
         assertThat(tx(() -> memberRepository.lockById(Long.MAX_VALUE))).isEmpty();
 
         MembersEntity reloaded = tx(() -> memberRepository.findById(id)).orElseThrow();
         assertThat(reloaded.getFullName()).isEqualTo("Full Name");
         assertThat(reloaded.getCreatedAt()).isEqualTo(NOW);
+        assertThat(reloaded.isActive()).isTrue();
+        assertThat(tx(() -> memberRepository.existsByEmailAndIdNot(email, id))).as("own row excluded").isFalse();
+        assertThat(tx(() -> memberRepository.existsByEmailAndIdNot(email, id + 1_000_000))).isTrue();
+    }
+
+    @Test
+    void memberLockReturnsTheActiveFlagAndSetActiveReportsRowCounts() {
+        long id = newMember();
+        assertThat(tx(() -> memberRepository.setActive(id, false))).isEqualTo(1);
+        assertThat(tx(() -> memberRepository.setActive(id, false))).as("repeat still matches the row").isEqualTo(1);
+        assertThat(tx(() -> memberRepository.lockById(id))).as("inactive member").contains(false);
+        assertThat(tx(() -> memberRepository.findById(id)).orElseThrow().isActive()).isFalse();
+        assertThat(tx(() -> memberRepository.setActive(id, true))).isEqualTo(1);
+        assertThat(tx(() -> memberRepository.lockById(id))).contains(true);
+        assertThat(tx(() -> memberRepository.setActive(Long.MAX_VALUE, false))).isZero();
+    }
+
+    @Test
+    void dirtyCheckingNeverWritesTheActiveFlag() {
+        long id = newMember();
+        tx(() -> {
+            MembersEntity member = memberRepository.findById(id).orElseThrow();
+            member.changeDetails("Renamed", "renamed" + SEQ.incrementAndGet() + "@example.test");
+            ReflectionTestUtils.setField(member, "active", false);
+            entityManager.flush();
+            return null;
+        });
+        assertThat(jdbc.queryForMap("SELECT full_name, active FROM member WHERE id = ?", id))
+                .containsEntry("full_name", "Renamed").containsEntry("active", true);
+    }
+
+    @Test
+    void deleteMemberReportsRowCountsAndIsRestrictedByLoans() {
+        long plain = newMember();
+        assertThat(tx(() -> memberRepository.deleteMember(plain))).isEqualTo(1);
+        assertThat(tx(() -> memberRepository.deleteMember(plain))).as("already gone").isZero();
+        long withLoan = newMember();
+        insertLoan(newBook(1, 1), withLoan, "RETURNED", 1, TODAY, TODAY);
+        assertRejected("fk_loan_member", "23001", () -> tx(() -> memberRepository.deleteMember(withLoan)));
+        assertThat(tx(() -> loanRepository.existsByMemberId(withLoan))).isTrue();
+        assertThat(tx(() -> loanRepository.existsByMemberId(plain))).isFalse();
+    }
+
+    @Test
+    void memberSearchMatchesNameAndEmailCaseInsensitivelyWithEscapedWildcards() {
+        String token = "mq" + SEQ.incrementAndGet() + "k";
+        long byName = insertMember(token.toUpperCase() + " 50% Name", "a" + token + "@example.test", true);
+        long noPercent = insertMember(token + " 500 Name", "b" + token + "@example.test", true);
+        long underscore = insertMember("Plain", "x_" + token + "@example.test", true);
+        long noUnderscore = insertMember("Plain", "xy" + token + "@example.test", true);
+        long inactive = insertMember(token + " gone", "c" + token + "@example.test", false);
+
+        assertThat(searchMembers(like(token + " 50%"), null)).containsExactly(byName);
+        assertThat(searchMembers(like("x_" + token), null)).containsExactly(underscore);
+        assertThat(searchMembers(like(token), null))
+                .containsExactly(byName, noPercent, underscore, noUnderscore, inactive);
+        assertThat(searchMembers(like(token), false)).containsExactly(inactive);
+        assertThat(searchMembers(like(token), true)).containsExactly(byName, noPercent, underscore, noUnderscore);
+        assertThat(searchMembers(null, false)).contains(inactive).doesNotContain(byName);
+    }
+
+    // ------------------------------------------------------------------------------ StockAdjustmentsRepository
+
+    /** The history page maps getBook().getId() only: the book proxy stays uninitialised (no N+1). */
+    @Test
+    void stockAdjustmentHistoryPageLoadsNoBooks() {
+        long book = newBook(10, 10);
+        for (int i = 0; i < 4; i++) {
+            insertAdjustment(book, "ADD", 1, 11 + i, 11 + i);
+        }
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+        List<Long> bookIds = tx(() -> {
+            Page<StockAdjustmentsEntity> page = adjustmentRepository.findByBookId(book, PageRequest.of(0, 3, Sort.by("id")));
+            assertThat(page.getContent()).allSatisfy(a -> assertThat(Hibernate.isInitialized(a.getBook())).isFalse());
+            return page.getContent().stream().map(a -> a.getBook().getId()).toList();
+        });
+        assertThat(bookIds).containsOnly(book).hasSize(3);
+        assertThat(statistics.getPrepareStatementCount()).as("select + count only").isEqualTo(2);
+        assertThat(statistics.getEntityLoadCount()).as("only the 3 adjustments are loaded").isEqualTo(3);
+    }
+
+    @Test
+    void stockAdjustmentRepositoryMapsEveryColumnAndPagesByBookInIdOrder() {
+        long book = newBook(5, 5);
+        long other = newBook(5, 5);
+        assertThat(tx(() -> adjustmentRepository.existsByBookId(book))).isFalse();
+        StockAdjustmentsEntity first = tx(() -> adjustmentRepository.saveAndFlush(new StockAdjustmentsEntity(
+                bookRepository.getReferenceById(book), StockAdjustmentType.WITHDRAW, 2, "Damaged", 3, 3, NOW)));
+        long second = insertAdjustment(book, "ADD", 4, 7, 7);
+        insertAdjustment(other, "ADD", 1, 6, 6);
+        long third = insertAdjustment(book, "WITHDRAW", 1, 6, 6);
+
+        assertThat(tx(() -> adjustmentRepository.existsByBookId(book))).isTrue();
+        StockAdjustmentsEntity reloaded = tx(() -> adjustmentRepository.findById(first.getId())).orElseThrow();
+        assertThat(reloaded.getType()).isEqualTo(StockAdjustmentType.WITHDRAW);
+        assertThat(reloaded.getCopies()).isEqualTo(2);
+        assertThat(reloaded.getReason()).isEqualTo("Damaged");
+        assertThat(reloaded.getTotalCopiesAfter()).isEqualTo(3);
+        assertThat(reloaded.getAvailableCopiesAfter()).isEqualTo(3);
+        assertThat(reloaded.getCreatedAt()).isEqualTo(NOW);
+
+        Page<StockAdjustmentsEntity> page = tx(() -> adjustmentRepository.findByBookId(book, PageRequest.of(0, 2, Sort.by("id"))));
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        assertThat(page.getContent()).extracting(StockAdjustmentsEntity::getId).containsExactly(first.getId(), second);
+        Page<StockAdjustmentsEntity> next = tx(() -> adjustmentRepository.findByBookId(book, PageRequest.of(1, 2, Sort.by("id"))));
+        assertThat(next.getContent()).extracting(StockAdjustmentsEntity::getId).containsExactly(third);
+        assertThat(tx(() -> adjustmentRepository.findByBookId(Long.MAX_VALUE, PageRequest.of(0, 2))).getTotalElements()).isZero();
     }
 
     @Test
@@ -395,7 +702,7 @@ class SchemaMappingIT {
         DataSource otherSession = postgres.getPostgresDatabase();
         tx(() -> {
             memberRepository.lockById(memberId).orElseThrow();
-            bookRepository.lockAvailableCopiesById(bookId).orElseThrow();
+            bookRepository.lockById(bookId).orElseThrow();
             loanRepository.lockById(loanId).orElseThrow();
             // A second session cannot take the same lock (55P03 = lock_not_available) ...
             assertThat(tryLock(otherSession, "member", memberId, "NO KEY UPDATE")).isEqualTo("55P03");
@@ -527,11 +834,51 @@ class SchemaMappingIT {
                 () -> jdbc.update("INSERT INTO book (title, author, total_copies, available_copies) VALUES ('t', 'a', 2, 3)"));
         assertRejected("ck_book_available_copies_non_negative", "23514",
                 () -> jdbc.update("INSERT INTO book (title, author, total_copies, available_copies) VALUES ('t', 'a', 2, -1)"));
-        assertRejected("ck_book_total_copies_positive", "23514",
-                () -> jdbc.update("INSERT INTO book (title, author, total_copies, available_copies) VALUES ('t', 'a', 0, 0)"));
+        // V5: zero copies is allowed (the last copy was withdrawn) ...
+        long zero = jdbc.queryForObject(
+                "INSERT INTO book (title, author, total_copies, available_copies) VALUES ('t', 'a', 0, 0) RETURNING id",
+                Long.class);
+        assertThat(stock(zero)).containsExactly(0, 0);
+        long one = newBook(1, 1);
+        jdbc.update("UPDATE book SET total_copies = 0, available_copies = 0 WHERE id = ?", one);
+        assertThat(stock(one)).containsExactly(0, 0);
+        // ... a negative total is not. Any row with total -1 also breaks one of the available_copies rules, which
+        // PostgreSQL reports first, so ck_book_total_copies_non_negative is checked alone on a copy of the table.
+        assertThat(jdbc.queryForObject("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conname = 'ck_book_total_copies_non_negative'", String.class))
+                .isEqualTo("CHECK ((total_copies >= 0))");
+        Throwable negative = new TransactionTemplate(transactionManager).execute(status -> {
+            status.setRollbackOnly();
+            jdbc.execute("CREATE TEMP TABLE book_check (LIKE book INCLUDING CONSTRAINTS) ON COMMIT DROP");
+            jdbc.execute("ALTER TABLE book_check DROP CONSTRAINT ck_book_available_copies_le_total, "
+                    + "DROP CONSTRAINT ck_book_available_copies_non_negative");
+            return catchThrowable(() -> jdbc.update(
+                    "INSERT INTO book_check (id, title, author, total_copies, available_copies, archived, created_at) "
+                            + "VALUES (1, 't', 'a', -1, 0, false, now())"));
+        });
+        assertRejected("ck_book_total_copies_non_negative", "23514", () -> {
+            throw negative;
+        });
         long id = newBook(1, 1);
         assertRejected("ck_book_available_copies_le_total", "23514",
                 () -> jdbc.update("UPDATE book SET available_copies = available_copies + 1 WHERE id = ?", id));
+    }
+
+    @Test
+    void stockAdjustmentChecksAndForeignKeyRejectInvalidRows() {
+        long book = newBook(3, 3);
+        assertRejected("ck_book_stock_adjustment_type", "23514", () -> insertAdjustment(book, "LOST", 1, 3, 3));
+        assertRejected("ck_book_stock_adjustment_copies", "23514", () -> insertAdjustment(book, "ADD", 0, 3, 3));
+        assertRejected("ck_book_stock_adjustment_copies", "23514", () -> insertAdjustment(book, "ADD", 10_001, 3, 3));
+        assertRejected("ck_book_stock_adjustment_after", "23514", () -> insertAdjustment(book, "WITHDRAW", 1, -1, 0));
+        assertRejected("ck_book_stock_adjustment_after", "23514", () -> insertAdjustment(book, "WITHDRAW", 1, 2, -1));
+        assertRejected("ck_book_stock_adjustment_after", "23514", () -> insertAdjustment(book, "WITHDRAW", 1, 2, 3));
+        insertAdjustment(book, "ADD", 10_000, 0, 0); // bounds are inclusive; zero stock after is valid
+        insertAdjustment(book, "WITHDRAW", 1, 0, 0);
+        assertRejected("fk_book_stock_adjustment_book", "23503",
+                () -> insertAdjustment(Long.MAX_VALUE, "ADD", 1, 3, 3));
+        // ON DELETE RESTRICT on the book (ON UPDATE is moot: book.id is GENERATED ALWAYS).
+        assertRejected("fk_book_stock_adjustment_book", "23001", () -> jdbc.update("DELETE FROM book WHERE id = ?", book));
     }
 
     @Test
@@ -626,15 +973,79 @@ class SchemaMappingIT {
         }
     }
 
+    private List<Integer> stock(long bookId) {
+        Map<String, Object> row = jdbc.queryForMap("SELECT total_copies, available_copies FROM book WHERE id = ?", bookId);
+        return List.of((Integer) row.get("total_copies"), (Integer) row.get("available_copies"));
+    }
+
+    private long insertAdjustment(long bookId, String type, int copies, int totalAfter, int availableAfter) {
+        return jdbc.queryForObject("""
+                INSERT INTO book_stock_adjustment (book_id, type, copies, reason, total_copies_after, available_copies_after)
+                VALUES (?, ?, ?, 'test', ?, ?) RETURNING id
+                """, Long.class, bookId, type, copies, totalAfter, availableAfter);
+    }
+
+    private long insertBook(String title, String author, String isbn, boolean archived) {
+        return jdbc.queryForObject("INSERT INTO book (title, author, isbn, total_copies, available_copies, archived) "
+                + "VALUES (?, ?, ?, 1, 1, ?) RETURNING id", Long.class, title, author, isbn, archived);
+    }
+
+    private long insertMember(String fullName, String email, boolean active) {
+        return jdbc.queryForObject("INSERT INTO member (full_name, email, active) VALUES (?, ?, ?) RETURNING id",
+                Long.class, fullName, email, active);
+    }
+
+    /** Same pattern the services build (LikePatterns.contains): lower-case, LIKE wildcards escaped, wrapped in %. */
+    private static String like(String query) {
+        return "%" + query.toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
+    private List<Long> searchBooks(String text, String isbnText, Boolean archived) {
+        return tx(() -> bookRepository.search(text, isbnText, archived, PageRequest.of(0, 100, Sort.by("id"))))
+                .getContent().stream().map(BooksEntity::getId).toList();
+    }
+
+    private List<Long> searchMembers(String text, Boolean active) {
+        return tx(() -> memberRepository.search(text, active, PageRequest.of(0, 100, Sort.by("id"))))
+                .getContent().stream().map(MembersEntity::getId).toList();
+    }
+
     private int available(long bookId) {
         return jdbc.queryForObject("SELECT available_copies FROM book WHERE id = ?", Integer.class, bookId);
     }
 
     private static int tableCount(Connection connection) throws Exception {
         try (var rs = connection.createStatement().executeQuery(
-                "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('book', 'member', 'loan')")) {
+                "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' "
+                        + "AND tablename IN ('book', 'member', 'loan', 'book_stock_adjustment')")) {
             rs.next();
             return rs.getInt(1);
+        }
+    }
+
+    private static boolean columnExists(Connection connection, String table, String column) throws Exception {
+        try (var ps = connection.prepareStatement("SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema = 'public' AND table_name = ? AND column_name = ?")) {
+            ps.setString(1, table);
+            ps.setString(2, column);
+            try (var rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1) == 1;
+            }
+        }
+    }
+
+    private static List<String> constraintNames(Connection connection, String table) throws Exception {
+        try (var ps = connection.prepareStatement("SELECT conname FROM pg_constraint WHERE conrelid = ?::regclass")) {
+            ps.setString(1, table);
+            List<String> names = new ArrayList<>();
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    names.add(rs.getString(1));
+                }
+            }
+            return names;
         }
     }
 
@@ -663,6 +1074,13 @@ class SchemaMappingIT {
         ConstraintViolationException cve = cause(thrown, ConstraintViolationException.class);
         assertThat(cve).as("Hibernate ConstraintViolationException cause").isNotNull();
         assertThat(cve.getConstraintName()).isEqualTo(constraint);
+    }
+
+    private static void assertRestrictViolation(Throwable thrown) {
+        assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
+        java.sql.SQLException sql = cause(thrown, java.sql.SQLException.class);
+        assertThat((Throwable) sql).as("SQLException in the cause chain").isNotNull();
+        assertThat(sql.getSQLState()).isEqualTo("23001");
     }
 
     private static <T extends Throwable> T cause(Throwable thrown, Class<T> type) {

@@ -20,6 +20,10 @@ import java.util.Objects;
  * {@code BooksEntity} instance can therefore never overwrite a concurrently changed stock value through dirty checking, and
  * there is exactly one stock-mutation mechanism to reason about.
  *
+ * <p>The same holds for {@code archived}: it changes only through {@code BooksRepository.setArchived}, so saving edited
+ * metadata can never undo an archive. Only {@code title}, {@code author} and {@code isbn} are written by dirty checking
+ * ({@link #changeDetails}).
+ *
  * <p>Equality is object identity (no equals/hashCode override): entities are never mixed across persistence contexts
  * or put into hash-based collections before being persisted.
  */
@@ -49,6 +53,10 @@ public class BooksEntity {
     /** Written only on INSERT, then only by guarded native UPDATEs; see class Javadoc. */
     @Column(name = "available_copies", nullable = false, updatable = false)
     private int availableCopies;
+
+    /** Written only on INSERT (false), then only by {@code BooksRepository.setArchived}; see class Javadoc. */
+    @Column(name = "archived", nullable = false, updatable = false)
+    private boolean archived;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -93,5 +101,16 @@ public class BooksEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isArchived() {
+        return archived;
+    }
+
+    /** Replaces the editable metadata. Stock and the archived flag are not touched. */
+    public void changeDetails(String title, String author, String isbn) {
+        this.title = Objects.requireNonNull(title, "title");
+        this.author = Objects.requireNonNull(author, "author");
+        this.isbn = isbn;
     }
 }

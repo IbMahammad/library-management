@@ -66,6 +66,57 @@ public final class ApiClient {
         return get("/api/v1/loans/" + id);
     }
 
+    public Response getMember(long id) {
+        return get("/api/v1/members/" + id);
+    }
+
+    // ------------------------------------------------------------------------------------------ administration
+
+    /** PUT /books/{id}; a null {@code isbn} is omitted from the body (which removes the ISBN). */
+    public Response updateBook(long id, String title, String author, String isbn) {
+        String body = isbn == null ? json("title", title, "author", author)
+                : json("title", title, "author", author, "isbn", isbn);
+        return put("/api/v1/books/" + id, body);
+    }
+
+    public Response archiveBook(long id) {
+        return postNoBody("/api/v1/books/" + id + "/archive");
+    }
+
+    public Response reactivateBook(long id) {
+        return postNoBody("/api/v1/books/" + id + "/reactivate");
+    }
+
+    public Response deleteBook(long id) {
+        return delete("/api/v1/books/" + id, null);
+    }
+
+    /** POST /books/{id}/stock-adjustments; {@code type} is ADD or WITHDRAW. */
+    public Response adjustStock(long bookId, String type, int copies, String reason) {
+        return post("/api/v1/books/" + bookId + "/stock-adjustments",
+                json("type", type, "copies", copies, "reason", reason));
+    }
+
+    public Response stockAdjustments(long bookId) {
+        return get("/api/v1/books/" + bookId + "/stock-adjustments");
+    }
+
+    public Response updateMember(long id, String fullName, String email) {
+        return put("/api/v1/members/" + id, json("fullName", fullName, "email", email));
+    }
+
+    public Response deactivateMember(long id) {
+        return postNoBody("/api/v1/members/" + id + "/deactivate");
+    }
+
+    public Response reactivateMember(long id) {
+        return postNoBody("/api/v1/members/" + id + "/reactivate");
+    }
+
+    public Response deleteMember(long id) {
+        return delete("/api/v1/members/" + id, null);
+    }
+
     // ------------------------------------------------------------------------------------------ raw HTTP
 
     public Response get(String path) {
@@ -84,6 +135,24 @@ public final class ApiClient {
         return send(request(path, acceptLanguage)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)));
+    }
+
+    public Response postNoBody(String path) {
+        return send(request(path, null).POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    public Response put(String path, String body) {
+        return put(path, body, null);
+    }
+
+    public Response put(String path, String body, String acceptLanguage) {
+        return send(request(path, acceptLanguage)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)));
+    }
+
+    public Response delete(String path, String acceptLanguage) {
+        return send(request(path, acceptLanguage).DELETE());
     }
 
     public Response send(HttpRequest.Builder builder) {

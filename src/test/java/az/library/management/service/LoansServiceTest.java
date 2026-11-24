@@ -10,6 +10,7 @@ import az.library.management.model.entity.MembersEntity;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
 import az.library.management.repository.BooksRepository;
+import az.library.management.model.projection.BookLockView;
 import az.library.management.model.projection.LoanLockView;
 import az.library.management.repository.LoansRepository;
 import az.library.management.repository.MembersRepository;
@@ -78,7 +79,15 @@ class LoansServiceTest {
     }
 
     private void availableCopies(int copies) {
-        when(bookRepository.lockAvailableCopiesById(BOOK_ID)).thenReturn(Optional.of(copies));
+        when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.of(lockedBook(copies, false)));
+    }
+
+    private static BookLockView lockedBook(int availableCopies, boolean archived) {
+        return new BookLockView() {
+            public int getAvailableCopies() { return availableCopies; }
+            public int getTotalCopies() { return Math.max(availableCopies, 1); }
+            public boolean isArchived() { return archived; }
+        };
     }
 
     private void occupiedSlots(Integer... slots) {
@@ -86,7 +95,7 @@ class LoansServiceTest {
     }
 
     private void memberExists() {
-        when(memberRepository.lockById(MEMBER_ID)).thenReturn(Optional.of(MEMBER_ID));
+        when(memberRepository.lockById(MEMBER_ID)).thenReturn(Optional.of(true));
     }
 
     @Nested
@@ -140,17 +149,83 @@ class LoansServiceTest {
             assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
                     .extracting(e -> ((ApiException) e).getErrorCode())
                     .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
-            verify(bookRepository, never()).lockAvailableCopiesById(anyLong());
+            verify(bookRepository, never()).lockById(anyLong());
         }
 
         @Test
         void unknownBookIs404() {
             memberExists();
-            when(bookRepository.lockAvailableCopiesById(BOOK_ID)).thenReturn(Optional.empty());
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
                     .extracting(e -> ((ApiException) e).getErrorCode())
                     .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
+        }
+
+        @Test
+        void inactiveMemberIs409BeforeAnyBookLock() {
+            when(memberRepository.lockById(MEMBER_ID)).thenReturn(Optional.of(false));
+            // Even a missing book is not looked up: the member rule comes first.
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBER_INACTIVE);
+            verify(bookRepository, never()).lockById(anyLong());
+            verify(loanRepository, never()).findActiveSlots(anyLong());
+            verify(bookRepository, never()).decrementAvailableCopies(anyLong());
+            verify(loanRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void archivedBookIs409BeforeStockAndLimitChecks() {
+            memberExists();
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.of(lockedBook(2, true)));
+            occupiedSlots(1, 2, 3);
+
+            assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.BOOK_ARCHIVED);
+            verify(loanRepository, never()).findActiveSlots(anyLong());
+            verify(bookRepository, never()).decrementAvailableCopies(anyLong());
+            verify(loanRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void archivedBookWithoutStockIsReportedAsArchived() {
+            memberExists();
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.of(lockedBook(0, true)));
+
+            assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.BOOK_ARCHIVED);
+            verify(bookRepository, never()).decrementAvailableCopies(anyLong());
+        }
+
+        @Test
+        void unknownBookIsLookedUpOnlyAfterTheMemberLock() {
+            memberExists();
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.BOOK_NOT_FOUND);
+            InOrder order = inOrder(memberRepository, bookRepository);
+            order.verify(memberRepository).lockById(MEMBER_ID);
+            order.verify(bookRepository).lockById(BOOK_ID);
+            verify(loanRepository, never()).findActiveSlots(anyLong());
+        }
+
+        @Test
+        void inactiveMemberTakesPrecedenceOverAnArchivedBook() {
+            when(memberRepository.lockById(MEMBER_ID)).thenReturn(Optional.of(false));
+            when(bookRepository.lockById(BOOK_ID)).thenReturn(Optional.of(lockedBook(0, true)));
+
+            assertThatThrownBy(() -> service().borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID)))
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBER_INACTIVE);
         }
 
         @Test
@@ -169,7 +244,7 @@ class LoansServiceTest {
 
             InOrder order = inOrder(memberRepository, bookRepository, loanRepository);
             order.verify(memberRepository).lockById(MEMBER_ID);
-            order.verify(bookRepository).lockAvailableCopiesById(BOOK_ID);
+            order.verify(bookRepository).lockById(BOOK_ID);
             order.verify(loanRepository).findActiveSlots(MEMBER_ID);
             order.verify(bookRepository).decrementAvailableCopies(BOOK_ID);
             ArgumentCaptor<LoansEntity> saved = ArgumentCaptor.forClass(LoansEntity.class);

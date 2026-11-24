@@ -1,14 +1,17 @@
 package az.library.management.service;
 
 import az.library.management.config.LibraryProperties;
+import az.library.management.exceptions.BookArchivedException;
 import az.library.management.exceptions.BookNotFoundException;
 import az.library.management.exceptions.BookUnavailableException;
 import az.library.management.exceptions.LoanAlreadyReturnedException;
 import az.library.management.exceptions.LoanLimitReachedException;
 import az.library.management.exceptions.LoanNotFoundException;
+import az.library.management.exceptions.MemberInactiveException;
 import az.library.management.exceptions.MemberNotFoundException;
 import az.library.management.model.entity.LoansEntity;
 import az.library.management.model.enums.LoanStatus;
+import az.library.management.model.projection.BookLockView;
 import az.library.management.model.projection.LoanLockView;
 import az.library.management.model.request.LoanCreateRequestV1;
 import az.library.management.model.response.LoanResponseV1;
@@ -62,16 +65,23 @@ public class LoansService {
         long memberId = request.memberId();
         long bookId = request.bookId();
 
-        // 1. Lock the member: borrows of the same member now run one after another, on every application instance.
-        memberRepository.lockById(memberId)
+        // 1. Lock the member: borrows (and deactivation) of the same member now run one after another, on every
+        //    application instance. After any wait PostgreSQL returns the latest committed active flag.
+        boolean memberActive = memberRepository.lockById(memberId)
                 .orElseThrow(() -> new MemberNotFoundException(memberId));
+        if (!memberActive) {
+            throw new MemberInactiveException(memberId);
+        }
 
-        // 2. Lock the book. After any wait PostgreSQL returns the latest committed stock.
-        int availableCopies = bookRepository.lockAvailableCopiesById(bookId)
+        // 2. Lock the book. After any wait PostgreSQL returns the latest committed stock and archived flag.
+        BookLockView book = bookRepository.lockById(bookId)
                 .orElseThrow(() -> new BookNotFoundException(bookId));
+        if (book.isArchived()) {
+            throw new BookArchivedException(bookId);
+        }
 
         // 3. Stock rule. Checked before the member limit, so the stock error wins when both rules fail.
-        if (availableCopies <= 0) {
+        if (book.getAvailableCopies() <= 0) {
             throw new BookUnavailableException(bookId);
         }
 
@@ -81,7 +91,7 @@ public class LoansService {
         int slot = firstFreeSlot(loanRepository.findActiveSlots(memberId));
 
         // 5. Take one copy off the shelf.
-        requireOneRow(bookRepository.decrementAvailableCopies(bookId), "decrement stock of book " + bookId);
+        RowCounts.requireExactlyOne(bookRepository.decrementAvailableCopies(bookId), "decrement stock of book " + bookId);
 
         // 6. Insert the loan and flush now: a database error is raised here, inside the method (and rolls back step 5),
         //    instead of during COMMIT, where it would be reported as an unknown-outcome commit failure.
@@ -104,10 +114,10 @@ public class LoansService {
         }
 
         // 3. Mark it returned.
-        requireOneRow(loanRepository.markReturned(loanId, businessDate(clock.instant())), "mark loan " + loanId + " returned");
+        RowCounts.requireExactlyOne(loanRepository.markReturned(loanId, businessDate(clock.instant())), "mark loan " + loanId + " returned");
 
         // 4. Put the copy back on the shelf (this UPDATE locks the book row).
-        requireOneRow(bookRepository.incrementAvailableCopies(loan.getBookId()), "increment stock of book " + loan.getBookId());
+        RowCounts.requireExactlyOne(bookRepository.incrementAvailableCopies(loan.getBookId()), "increment stock of book " + loan.getBookId());
 
         // 5. Build the response from a fresh read (the UPDATEs above cleared the persistence context).
         //    The row exists: we hold its lock.
@@ -134,16 +144,6 @@ public class LoansService {
             }
         }
         throw new LoanLimitReachedException(LoansEntity.MAX_ACTIVE_LOANS);
-    }
-
-    /**
-     * Every guarded UPDATE must change exactly one row. Under the locking above it always does; anything else means a
-     * broken invariant, so the transaction is rolled back and the client gets a 500.
-     */
-    private static void requireOneRow(int updatedRows, String operation) {
-        if (updatedRows != 1) {
-            throw new IllegalStateException("Invariant violated: '" + operation + "' updated " + updatedRows + " rows, expected 1");
-        }
     }
 
     /** The calendar date of {@code instant} in the business time zone (default Asia/Baku), whatever the clock's own zone is. */

@@ -49,7 +49,7 @@ class InputHardeningTest extends WebSliceTestBase {
 
     @Test
     void validSurrogatePairsAndAzerbaijaniLettersAreAccepted() throws Exception {
-        when(bookService.create(any())).thenReturn(new BookResponseV1(1L, "t", "a", null, 1, 1, Instant.EPOCH));
+        when(bookService.create(any())).thenReturn(new BookResponseV1(1L, "t", "a", null, 1, 1, false, Instant.EPOCH));
         String json = "{\"title\": \"Əli və Nino " + jsonEscapes("<BS>ud83d<BS>udcda")
                 + "\", \"author\": \"Qurban Səid\", \"totalCopies\": 1}";
         mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON).content(json))

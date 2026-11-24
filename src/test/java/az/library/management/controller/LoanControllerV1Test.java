@@ -1,5 +1,7 @@
 package az.library.management.controller;
 
+import az.library.management.exceptions.BookArchivedException;
+import az.library.management.exceptions.MemberInactiveException;
 import az.library.management.model.request.LoanCreateRequestV1;
 import az.library.management.model.response.LoanResponseV1;
 import az.library.management.model.response.PageResponse;
@@ -25,6 +27,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -159,5 +162,54 @@ class LoanControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.errors[0].field").value("memberId"))
                 .andExpect(jsonPath("$.errors[0].message").value("Müsbət tam ədəd olmalıdır"));
         verify(loanService, never()).list(any(), any(), any());
+    }
+
+    @Test
+    void borrowOfArchivedBookIs409InAzerbaijaniByDefault() throws Exception {
+        given(loanService.borrow(any())).willThrow(new BookArchivedException(1L));
+
+        var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookId\":1,\"memberId\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("Content-Language", "az"))
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(jsonPath("$.code").value("BOOK_ARCHIVED"))
+                .andExpect(jsonPath("$.type").value("urn:library:error:BOOK_ARCHIVED"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("Kitab arxivdədir və götürülə bilməz"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/loans"))
+                .andReturn();
+        assertNoLeak(result);
+    }
+
+    @Test
+    void borrowOfArchivedBookIsLocalisedInEnglish() throws Exception {
+        given(loanService.borrow(any())).willThrow(new BookArchivedException(1L));
+
+        mvc.perform(post("/api/v1/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookId\":1,\"memberId\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Content-Language", "en"))
+                .andExpect(jsonPath("$.code").value("BOOK_ARCHIVED"))
+                .andExpect(jsonPath("$.detail").value("The book is archived and cannot be borrowed"));
+    }
+
+    @Test
+    void borrowByInactiveMemberIs409InBothLanguages() throws Exception {
+        given(loanService.borrow(any())).willThrow(new MemberInactiveException(2L));
+
+        var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookId\":1,\"memberId\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEMBER_INACTIVE"))
+                .andExpect(jsonPath("$.detail").value("Üzv deaktiv edilib və kitab götürə bilməz"))
+                .andReturn();
+        assertNoLeak(result);
+
+        mvc.perform(post("/api/v1/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookId\":1,\"memberId\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The member is inactive and cannot borrow books"));
     }
 }

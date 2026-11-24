@@ -37,8 +37,9 @@ public final class Db {
 
     // ------------------------------------------------------------------------------------------ reset
 
+    /** Every application table, children first (book_stock_adjustment and loan reference book/member). */
     public void truncateAll() {
-        execute("TRUNCATE loan, member, book RESTART IDENTITY");
+        execute("TRUNCATE book_stock_adjustment, loan, member, book RESTART IDENTITY");
     }
 
     // ------------------------------------------------------------------------------------------ fixtures
@@ -53,10 +54,77 @@ public final class Db {
                 + "RETURNING id", title, totalCopies, availableCopies);
     }
 
+    /** Book with every column chosen by the test ({@code isbn} may be null). */
+    public long book(String title, String author, String isbn, int totalCopies, int availableCopies, boolean archived) {
+        return queryLong("INSERT INTO book (title, author, isbn, total_copies, available_copies, archived) "
+                + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id", title, author, isbn, totalCopies, availableCopies, archived);
+    }
+
+    /** Archived book with {@code totalCopies} copies, all on the shelf. */
+    public long archivedBook(int totalCopies) {
+        return book("Archived fixture book " + SEQ.incrementAndGet(), "Fixture Author", null, totalCopies, totalCopies, true);
+    }
+
     public long member() {
         int n = SEQ.incrementAndGet();
-        return queryLong("INSERT INTO member (full_name, email) VALUES (?, ?) RETURNING id",
-                "Fixture Member " + n, "fixture" + n + "@example.az");
+        return member("Fixture Member " + n, "fixture" + n + "@example.az", true);
+    }
+
+    /** Member with every column chosen by the test ({@code email} must be lower-case). */
+    public long member(String fullName, String email, boolean active) {
+        return queryLong("INSERT INTO member (full_name, email, active) VALUES (?, ?, ?) RETURNING id",
+                fullName, email, active);
+    }
+
+    public long inactiveMember() {
+        int n = SEQ.incrementAndGet();
+        return member("Inactive Member " + n, "inactive" + n + "@example.az", false);
+    }
+
+    /**
+     * Stock adjustment as the service performs it: both stock columns changed and the history row (with the stock
+     * after the change) inserted, committed in one transaction. {@code type} is ADD or WITHDRAW.
+     */
+    public long stockAdjustment(long bookId, String type, int copies, String reason) {
+        int sign = switch (type) {
+            case "ADD" -> 1;
+            case "WITHDRAW" -> -1;
+            default -> throw new IllegalArgumentException(type);
+        };
+        try (Connection c = connection()) {
+            c.setAutoCommit(false);
+            int total;
+            int available;
+            try (PreparedStatement ps = c.prepareStatement("UPDATE book SET total_copies = total_copies + ?, "
+                    + "available_copies = available_copies + ? WHERE id = ? RETURNING total_copies, available_copies")) {
+                ps.setInt(1, sign * copies);
+                ps.setInt(2, sign * copies);
+                ps.setLong(3, bookId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertThat(rs.next()).as("fixture: book %d exists", bookId).isTrue();
+                    total = rs.getInt(1);
+                    available = rs.getInt(2);
+                }
+            }
+            long id;
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO book_stock_adjustment (book_id, type, copies, "
+                    + "reason, total_copies_after, available_copies_after) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")) {
+                ps.setLong(1, bookId);
+                ps.setString(2, type);
+                ps.setInt(3, copies);
+                ps.setString(4, reason);
+                ps.setInt(5, total);
+                ps.setInt(6, available);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    id = rs.getLong(1);
+                }
+            }
+            c.commit();
+            return id;
+        } catch (SQLException e) {
+            throw new IllegalStateException("fixture stockAdjustment failed", e);
+        }
     }
 
     /** ACTIVE loan in {@code slot}, committed together with the matching stock decrement (one transaction). */
@@ -101,6 +169,71 @@ public final class Db {
 
     public record LoanRow(long id, long bookId, long memberId, String status, int activeSlot,
                           LocalDate borrowDate, LocalDate returnDate) {
+    }
+
+    /** Every column the API can change (stock, metadata, archived flag). */
+    public record BookState(long id, String title, String author, String isbn, int totalCopies, int availableCopies,
+                            boolean archived) {
+    }
+
+    public record MemberState(long id, String fullName, String email, boolean active) {
+    }
+
+    public record AdjustmentRow(long id, long bookId, String type, int copies, String reason, int totalCopiesAfter,
+                                int availableCopiesAfter) {
+    }
+
+    /** Null when the book does not exist. */
+    public BookState bookState(long id) {
+        try (Connection c = connection();
+             PreparedStatement ps = c.prepareStatement("SELECT id, title, author, isbn, total_copies, available_copies, "
+                     + "archived FROM book WHERE id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new BookState(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5),
+                        rs.getInt(6), rs.getBoolean(7));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Null when the member does not exist. */
+    public MemberState memberState(long id) {
+        try (Connection c = connection();
+             PreparedStatement ps = c.prepareStatement("SELECT id, full_name, email, active FROM member WHERE id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new MemberState(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The book's stock-adjustment history, oldest first. */
+    public List<AdjustmentRow> adjustments(long bookId) {
+        try (Connection c = connection();
+             PreparedStatement ps = c.prepareStatement("SELECT id, book_id, type, copies, reason, total_copies_after, "
+                     + "available_copies_after FROM book_stock_adjustment WHERE book_id = ? ORDER BY id")) {
+            ps.setLong(1, bookId);
+            List<AdjustmentRow> rows = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new AdjustmentRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getInt(4),
+                            rs.getString(5), rs.getInt(6), rs.getInt(7)));
+                }
+            }
+            return rows;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public BookRow bookRow(long id) {
@@ -168,7 +301,11 @@ public final class Db {
      *   <li>every book: available_copies = total_copies - count(ACTIVE loans of the book);</li>
      *   <li>no member has more than 3 ACTIVE loans;</li>
      *   <li>status = ACTIVE exactly when return_date is null;</li>
-     *   <li>no two ACTIVE loans of one member share a slot.</li>
+     *   <li>no two ACTIVE loans of one member share a slot;</li>
+     *   <li>every book: 0 &lt;= available_copies &lt;= total_copies;</li>
+     *   <li>the stock-adjustment history is a consistent chain: each entry's total_copies_after is the previous
+     *       entry's plus/minus its copies, the newest entry's total_copies_after equals the book's total_copies (only
+     *       adjustments change the total), and every entry has 0 &lt;= available after &lt;= total after.</li>
      * </ol>
      */
     public void assertInvariants() {
@@ -191,6 +328,32 @@ public final class Db {
                 SELECT 'member ' || member_id || ' slot ' || active_slot
                 FROM loan WHERE status = 'ACTIVE' GROUP BY member_id, active_slot HAVING count(*) > 1
                 """)).as("distinct active slots per member").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'book ' || id || ': total=' || total_copies || ' available=' || available_copies
+                FROM book WHERE NOT (0 <= available_copies AND available_copies <= total_copies)
+                """)).as("0 <= available <= total").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'adjustment ' || id || ' of book ' || book_id || ': ' || type || ' ' || copies
+                       || ' total_after=' || total_copies_after || ' previous total_after=' || previous_total
+                FROM (SELECT a.*, lag(total_copies_after) OVER (PARTITION BY book_id ORDER BY id) AS previous_total
+                      FROM book_stock_adjustment a) chain
+                WHERE previous_total IS NOT NULL
+                  AND total_copies_after <> previous_total + CASE type WHEN 'ADD' THEN copies ELSE -copies END
+                """)).as("stock-adjustment history is a consistent chain").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'book ' || b.id || ': total=' || b.total_copies || ' newest adjustment total_after='
+                       || a.total_copies_after
+                FROM book b
+                JOIN LATERAL (SELECT total_copies_after FROM book_stock_adjustment
+                              WHERE book_id = b.id ORDER BY id DESC LIMIT 1) a ON true
+                WHERE a.total_copies_after <> b.total_copies
+                """)).as("newest stock adjustment matches the book's total").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'adjustment ' || id || ': total_after=' || total_copies_after
+                       || ' available_after=' || available_copies_after
+                FROM book_stock_adjustment
+                WHERE NOT (0 <= available_copies_after AND available_copies_after <= total_copies_after)
+                """)).as("0 <= available after <= total after").isEmpty();
     }
 
     // ------------------------------------------------------------------------------------------ low level

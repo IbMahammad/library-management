@@ -36,7 +36,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -295,7 +295,8 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     @Test
     void unsupportedMethodIs405WithAllowHeader() throws Exception {
-        mvc.perform(delete("/api/v1/books/1"))
+        // PATCH is not supported on a book (DELETE and PUT are, since the administrator endpoints were added).
+        mvc.perform(patch("/api/v1/books/1"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().exists("Allow"))
                 .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));

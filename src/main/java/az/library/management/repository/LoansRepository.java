@@ -51,6 +51,12 @@ public interface LoansRepository extends JpaRepository<LoansEntity, Long> {
             """, nativeQuery = true)
     List<Integer> findActiveSlots(@Param("memberId") long memberId);
 
+    /** Any loan, ACTIVE or RETURNED: loan history. Served by {@code ix_loan_book_id}. */
+    boolean existsByBookId(long bookId);
+
+    /** Any loan, ACTIVE or RETURNED: loan history. Served by {@code ix_loan_member_id_id}. */
+    boolean existsByMemberId(long memberId);
+
     /** Guarded ACTIVE to RETURNED transition; returns 0 when the loan is not ACTIVE (or does not exist). */
     @Transactional(propagation = Propagation.MANDATORY)
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class MemberControllerV1Test extends WebSliceTestBase {
 
-    private static final MemberResponseV1 MEMBER = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az",
+    private static final MemberResponseV1 MEMBER = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az", true,
             Instant.parse("2026-11-16T08:30:00Z"));
 
     @Test
@@ -92,7 +92,7 @@ class MemberControllerV1Test extends WebSliceTestBase {
     @Test
     void getAndList() throws Exception {
         given(memberService.get(7L)).willReturn(MEMBER);
-        given(memberService.list(any())).willReturn(new PageResponse<>(List.of(MEMBER), 0, 20, 1, 1));
+        given(memberService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(MEMBER), 0, 20, 1, 1));
 
         mvc.perform(get("/api/v1/members/7")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(7));
         mvc.perform(get("/api/v1/members")).andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(7));

@@ -33,6 +33,11 @@ public class MembersEntity {
     @Column(name = "email", nullable = false, length = 254)
     private String email;
 
+    /** Written only on INSERT (true), then only by {@code MembersRepository.setActive}, so saving edited details can never
+     *  undo a deactivation. */
+    @Column(name = "active", nullable = false, updatable = false)
+    private boolean active = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -60,5 +65,15 @@ public class MembersEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    /** Replaces the editable details. The e-mail must already be lower-cased (see class Javadoc). */
+    public void changeDetails(String fullName, String email) {
+        this.fullName = Objects.requireNonNull(fullName, "fullName");
+        this.email = Objects.requireNonNull(email, "email");
     }
 }

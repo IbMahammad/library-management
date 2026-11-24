@@ -4,6 +4,7 @@ import az.library.management.config.LocaleConfig;
 import az.library.management.service.BooksService;
 import az.library.management.service.LoansService;
 import az.library.management.service.MembersService;
+import az.library.management.service.StockAdjustmentsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -42,6 +43,9 @@ public abstract class WebSliceTestBase {
 
     @MockitoBean
     protected LoansService loanService;
+
+    @MockitoBean
+    protected StockAdjustmentsService stockService;
 
     protected static String body(MvcResult result) throws Exception {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);

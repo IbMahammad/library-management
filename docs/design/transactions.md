@@ -1,6 +1,7 @@
 # Lending transaction design (authoritative)
 
-Scope: `POST /api/v1/loans` (borrow) and `POST /api/v1/loans/{loanId}/return` (return).
+Scope: `POST /api/v1/loans` (borrow) and `POST /api/v1/loans/{loanId}/return` (return), plus the administrative
+operations that touch the same rows (section 9).
 Input: `docs/design/lending-proposal.md`. This document is binding for the implementation; where it differs from the
 proposal, this document wins (differences are listed in the hand-off summary).
 
@@ -17,9 +18,9 @@ dates (they depend on the session `TimeZone` and cannot be faked in tests).
 | R1 | Each service method is one `@Transactional(isolation = READ_COMMITTED)` on a public method of a Spring bean, called from a non-transactional controller. No self-invocation, no `REQUIRES_NEW`, no catching of persistence exceptions inside the method. `spring.jpa.open-in-view=false`. | Self-invocation would run each statement in autocommit: the lock would be released immediately and the stock decrement could commit without a loan. |
 | R2 | Locking reads are native SQL, return scalar projections (never a managed entity), filter by **primary key only**, and are the first statement touching that row in the transaction. | A status/stock predicate in a locking `SELECT` is re-evaluated after a lock wait and would silently drop the row, turning a 409 into a 404. A managed entity loaded earlier could be stale. |
 | R3 | `available_copies` is changed **only** by the guarded relative `UPDATE`s below, with the row count checked. `Book.totalCopies`, `Book.availableCopies`, `Loan.status` and `Loan.returnDate` are mapped `@Column(updatable = false)`, so entity dirty-checking can never write them. `Loan.activeSlot` is too, since a slot never changes after insert. | Hibernate writes every mapped column on a dirty-checked update. A future "edit book title" endpoint that saves the entity would otherwise overwrite stock with a stale value, a lost update outside the lending path. |
-| R4 | Only `FOR NO KEY UPDATE` is used on `member`/`book` (explicit native SQL; no JPA lock modes, since what they emit is dialect-dependent). No `DELETE` of members/books, no update of their PK. | Keeps the FK `FOR KEY SHARE` locks from the loan `INSERT` wait-free (section 3). |
+| R4 | Only `FOR NO KEY UPDATE` is used on `member`/`book` (explicit native SQL; no JPA lock modes, since what they emit is dialect-dependent). No update of their PK. A `DELETE` of a member/book happens only after that row is locked and has no history (section 9). | Keeps the FK `FOR KEY SHARE` locks from the loan `INSERT` wait-free (section 3). |
 | R5 | The response DTO is built inside the transaction: borrow from the entity just written by `saveAndFlush`, return from a fresh `findById` after its `UPDATE`s (which cleared the persistence context). | The body never shows a value the transaction did not write or read back. |
-| R6 | No endpoint edits `total_copies` today. Any future one must `SELECT ... FROM book WHERE id = :b FOR NO KEY UPDATE` first and adjust both columns in one guarded statement: `UPDATE book SET total_copies = :t, available_copies = available_copies + (:t - total_copies) WHERE id = :b AND available_copies + (:t - total_copies) >= 0` (row count 0 means a 409 with its own message). | Same lock and same rank (B) as lending, so section 3 still holds. |
+| R6 | `total_copies` changes only through the stock adjustments of section 9, which follow this rule (the old wording follows). Any such endpoint must `SELECT ... FROM book WHERE id = :b FOR NO KEY UPDATE` first and adjust both columns in one guarded statement: `UPDATE book SET total_copies = :t, available_copies = available_copies + (:t - total_copies) WHERE id = :b AND available_copies + (:t - total_copies) >= 0` (row count 0 means a 409 with its own message). | Same lock and same rank (B) as lending, so section 3 still holds. |
 
 ## 1. Sequences
 
@@ -27,8 +28,8 @@ dates (they depend on the session `TimeZone` and cannot be faked in tests).
 
 | Step | SQL | Lock taken / waited for | Outcome |
 |---|---|---|---|
-| 1 | `SELECT id FROM member WHERE id = :memberId FOR NO KEY UPDATE` | NKU on `M`; may wait | no row: 404 `MEMBER_NOT_FOUND` |
-| 2 | `SELECT available_copies FROM book WHERE id = :bookId FOR NO KEY UPDATE` (`BooksRepository.lockAvailableCopiesById`) | NKU on `B`; may wait (holding `M`) | no row: 404 `BOOK_NOT_FOUND` |
+| 1 | `SELECT active FROM member WHERE id = :memberId FOR NO KEY UPDATE` (`MembersRepository.lockById`) | NKU on `M`; may wait | no row: 404 `MEMBER_NOT_FOUND`; `active = false`: 409 `MEMBER_INACTIVE` |
+| 2 | `SELECT available_copies, total_copies, archived FROM book WHERE id = :bookId FOR NO KEY UPDATE` (`BooksRepository.lockById`) | NKU on `B`; may wait (holding `M`) | no row: 404 `BOOK_NOT_FOUND`; `archived`: 409 `BOOK_ARCHIVED` |
 | 3 | (Java) `available_copies <= 0` | none | 409 `BOOK_UNAVAILABLE` "Kitab hal-hazırda mövcud deyil" (checked before the limit) |
 | 4 | `SELECT CAST(active_slot AS integer) FROM loan WHERE member_id = :memberId AND status = 'ACTIVE'` (`LoansRepository.findActiveSlots`), then in Java `LoansService.firstFreeSlot`: the lowest slot in 1..3 (3 = `LoansEntity.MAX_ACTIVE_LOANS`) not in the result. `'ACTIVE'` is a literal so every plan can use the partial index `uq_loan_member_active_slot`. | none (plain MVCC read, never waits) | no free slot: 409 `LOAN_LIMIT_REACHED` "Maksimum götürmə limitinə çatmısınız"; otherwise `:slot` = the lowest free slot |
 | 5 | `UPDATE book SET available_copies = available_copies - 1 WHERE id = :bookId AND available_copies > 0` | already holds `B`; never waits | row count must be 1, else `IllegalStateException`: rollback, 500 |
@@ -37,7 +38,7 @@ dates (they depend on the session `TimeZone` and cannot be faked in tests).
 | 8 | (implementation) no extra SELECT: the 201 body is built from the entity just flushed by `saveAndFlush` (id from IDENTITY; status/dates are the values written). `LoanResponse` carries no stock field. | none | builds the 201 body |
 | 9 | `COMMIT` (method returns; Spring transaction interceptor) | releases all | 201 sent only after this |
 
-Validation order for valid input: member 404, book 404, stock 409, limit 409. All business rejections happen before
+Validation order for valid input: member 404, member inactive 409, book 404, book archived 409, stock 409, limit 409. All business rejections happen before
 any write, so the rollback they trigger only releases locks.
 
 Why member is locked before book: a borrow queued behind the same member holds **no** book lock while it waits, so a
@@ -122,11 +123,11 @@ Ri+1, so rank(Ri+1) > rank(Ri). Ranks strictly increase around the cycle, which 
 | borrow / return | Borrow holds `M` and waits for `B`; return holds `L` and waits for `B`. Neither ever waits for `M` or `L` while holding `B`. |
 | return / return | Same loan: the second waits at `L` holding nothing, then gets 409. Different loans, same book: both wait for `B` only. |
 
-Other writers: there are no book/member edit endpoints today; a future one must run a short single-row transaction
-(waiting while holding nothing, see R6). GETs never
-block on row locks. Liquibase DDL (`ACCESS EXCLUSIVE`, at startup) can block or be blocked, but any wait is bounded by
-`lock_timeout` and surfaces as 503 or a failed migration, never as a silent deadlock. `40P01` is therefore not expected;
-it is still mapped to 503.
+Other writers: the administrative operations (section 9) each lock a single book or member row and wait holding
+nothing, so they add no wait-for edge between ranks. GETs never block on row locks. Liquibase DDL (`ACCESS EXCLUSIVE`,
+at startup) can block or be blocked. Its connection has no request-path timeouts, so V1-V4 waits are unbounded; V5 sets
+`SET LOCAL lock_timeout = '10s'` in each changeset, so a blocked migration fails fast instead. `40P01` is not expected
+from lending; the one known source is two concurrent edits swapping unique values (section 9). It is mapped to 503.
 
 ## 4. Re-checks after a lock wait
 
@@ -300,3 +301,24 @@ Harness rules:
 | T12 Stale-entity guard | Book-edit endpoint (if present) saves a title while a borrow holds `B`. | `available_copies` is not overwritten (R3). |
 | T13 Slot backstop and bypass | (a) Member has 2 ACTIVE loans (slots 1 and 2). The blocker, bypassing the protocol (no `M` lock), inserts an ACTIVE loan with slot 3 (and decrements its book) and holds it. An app borrow chooses slot 3 (the blocker's row is invisible) and waits in the unique check; await 1 waiter; commit. (b) Raw INSERT of a 4th ACTIVE loan with slot 1 gives `23505`; slot 4 gives `23514`. (c) Return a loan in slot 2, then borrow: slot 2 is reused. | (a) 500, never 409 or 201; exactly 3 ACTIVE loans; stock unchanged. (b) The DB rejects a 4th loan. (c) RETURNED rows release their slot. |
 | T14 Slot vs concurrent return | Member has 3 ACTIVE loans. The blocker locks `B` of loan L (slot 2). Start L's return and await 1 waiter (it holds `L`, waits for `B`). A borrow of another, in-stock book by the same member runs. Release. | The borrow returns 409 `LOAN_LIMIT_REACHED` (the uncommitted return is still occupying slot 2) and **does not wait** on the return: its response arrives while the blocker still holds `B`. After release the return returns 200; there is no deadlock. |
+
+## 9. Administrative operations
+
+All of them run in one transaction each and touch **one** book or member row; the ones that read before writing pin
+READ COMMITTED for the same reason as lending (a statement after the lock must see what earlier lock holders committed).
+
+| Operation | Statements | Why it is safe |
+|---|---|---|
+| Edit book (`PUT`) | lock `B` (NKU) → ISBN exists for another id? → `findById` → change title/author/isbn → `saveAndFlush` | The entity is loaded after the lock, so it is the latest version. `total_copies`, `available_copies` and `archived` are `updatable = false`, so dirty checking writes only the three metadata columns. A race on the same new ISBN ends at `uq_book_isbn` → 409. |
+| Edit member (`PUT`) | lock `M` → e-mail exists for another id? → `findById` → change name/e-mail → `saveAndFlush` | Same; `active` is `updatable = false`; `uq_member_email` → 409. |
+| Archive / reactivate, deactivate / reactivate | `UPDATE book SET archived = :v WHERE id = :b` (or `member.active`) | One statement; its row lock waits for a borrow holding `B`/`M`, and a borrow that waits for the lock afterwards re-reads the committed flag (EvalPlanQual) and answers 409 `BOOK_ARCHIVED` / `MEMBER_INACTIVE`. Returns ignore both flags. |
+| Stock adjustment | lock `B` → check (`ADD`: total + n ≤ 10000; `WITHDRAW`: available ≥ n) → guarded `UPDATE` of both columns (row count must be 1) → `INSERT` into `book_stock_adjustment` (`saveAndFlush`) | Serialised with borrow/return/other adjustments by the `B` lock. Both columns move by n, so `total - available` (copies on loan) is unchanged: the return guard `available < total` keeps holding and the reconciliation query stays empty. `ck_book_total_copies_non_negative` (V5) allows a book with 0 copies. |
+| Delete book / member | lock `B`/`M` → any loan (or stock adjustment) for it? → 409, else `DELETE` (row count must be 1) | While the lock is held no borrow or adjustment of that row can start, and the history check is a new statement after the lock, so it sees every committed loan. FK RESTRICT is the backstop; its violation maps to 409 `*_HAS_HISTORY`. |
+
+Deadlocks: each operation holds at most one ranked row lock, and the FK `KEY SHARE` locks of the adjustment `INSERT`
+fall on `B`, which it already holds. Changing `isbn`/`email` is a key-changing `UPDATE` (unique index), which upgrades
+our NKU to `FOR UPDATE`; that only conflicts with `KEY SHARE` holders, and every inserter of a referencing row holds
+`B`/`M` first, so none can exist. **Known exception:** two edits that swap unique values (book 1 `p→q` while book 2
+`q→p`) each wait in the unique check for the other's uncommitted old entry → `40P01` → 503 `CONCURRENCY_TIMEOUT`,
+safe to retry. It needs two concurrent edits with crossed values, so it is accepted and documented instead of adding
+advisory locks.

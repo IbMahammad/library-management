@@ -24,6 +24,9 @@ public record BookResponseV1(
         @Schema(description = "Copies currently on the shelf (server-owned)", example = "5",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         int availableCopies,
+        @Schema(description = "Archived books cannot be borrowed (server-owned)", example = "false",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean archived,
         @Schema(description = "Creation instant, UTC ISO-8601", example = "2026-11-16T08:30:00Z",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Instant createdAt) {

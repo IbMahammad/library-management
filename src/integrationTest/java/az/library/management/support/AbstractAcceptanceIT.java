@@ -36,6 +36,24 @@ public abstract class AbstractAcceptanceIT {
     public static final String BOOK_UNAVAILABLE_EN = "The book is currently not available";
     public static final String LOAN_LIMIT_REACHED_EN = "You have reached the maximum borrowing limit";
     public static final String PROBLEM_JSON = "application/problem+json";
+    // Administrator features (messages*.properties).
+    public static final String BOOK_ARCHIVED_AZ = "Kitab arxivdədir və götürülə bilməz";
+    public static final String BOOK_ARCHIVED_EN = "The book is archived and cannot be borrowed";
+    public static final String MEMBER_INACTIVE_AZ = "Üzv deaktiv edilib və kitab götürə bilməz";
+    public static final String MEMBER_INACTIVE_EN = "The member is inactive and cannot borrow books";
+    public static final String BOOK_HAS_HISTORY_AZ =
+            "Kitabın götürmə və ya stok tarixçəsi var, ona görə silinə bilməz. Kitabı arxivləyin";
+    public static final String BOOK_HAS_HISTORY_EN =
+            "The book has loan or stock history and cannot be deleted. Archive it instead";
+    public static final String MEMBER_HAS_HISTORY_AZ =
+            "Üzvün götürmə tarixçəsi var, ona görə silinə bilməz. Üzvü deaktiv edin";
+    public static final String NOT_ENOUGH_AVAILABLE_COPIES_AZ = "Rəfdə bu qədər əlçatan nüsxə yoxdur";
+    public static final String TOTAL_COPIES_LIMIT_EXCEEDED_AZ = "Kitabın ümumi nüsxə sayı 10000-dən çox ola bilməz";
+    public static final String TOTAL_COPIES_LIMIT_EXCEEDED_EN = "A book cannot have more than 10000 copies in total";
+    public static final String ISBN_CONFLICT_AZ = "Bu ISBN ilə kitab artıq mövcuddur";
+    public static final String EMAIL_CONFLICT_AZ = "Bu e-poçt ünvanı ilə üzv artıq mövcuddur";
+    public static final String BOOK_NOT_FOUND_AZ = "Kitab tapılmadı";
+    public static final String MEMBER_NOT_FOUND_AZ = "Üzv tapılmadı";
 
     protected static final TestDatabase DATABASE = TestDatabase.get();
     protected static final Db db = new Db(DATABASE);

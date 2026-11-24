@@ -28,3 +28,6 @@ databaseChangeLog:
   - include:
       file: changes/V4__add_loan_indexes.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/V5__add_admin_features.yaml
+      relativeToChangelogFile: true

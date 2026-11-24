@@ -5,6 +5,7 @@ import az.library.management.config.OpenApiConfig;
 import az.library.management.service.BooksService;
 import az.library.management.service.LoansService;
 import az.library.management.service.MembersService;
+import az.library.management.service.StockAdjustmentsService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
@@ -24,7 +25,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -44,6 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SwaggerUiOAuthProperties.class})
 class OpenApiDocumentTest {
 
+    private static final String PROBLEM_JSON = "application/problem+json";
+    private static final String PROBLEM_REF = "#/components/schemas/Problem";
+
     @Autowired
     private MockMvc mvc;
 
@@ -56,7 +63,8 @@ class OpenApiDocumentTest {
     @MockitoBean
     private LoansService loanService;
 
-    private static final String EX = "content['application/problem+json'].examples";
+    @MockitoBean
+    private StockAdjustmentsService stockService;
 
     @Test
     void apiDocsDescribeTheContract() throws Exception {
@@ -67,60 +75,117 @@ class OpenApiDocumentTest {
                 .andExpect(jsonPath("$.info.description", containsString("Asia/Baku")))
                 .andExpect(jsonPath("$.info.description", containsString("Accept-Language")))
                 .andExpect(jsonPath("$.info.description", containsString("3 ACTIVE loans")))
-                // borrow: 201 + documented 409s with the exact Azerbaijani messages
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['201']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409']." + EX + ".BOOK_UNAVAILABLE.value.detail")
-                        .value("Kitab hal-hazırda mövcud deyil"))
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409']." + EX + ".LOAN_LIMIT_REACHED.value.detail")
-                        .value("Maksimum götürmə limitinə çatmısınız"))
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409']." + EX + ".LOAN_LIMIT_REACHED.value.code")
-                        .value("LOAN_LIMIT_REACHED"))
-                .andExpect(jsonPath("$.paths['/api/v1/loans/{id}/return'].post.responses['409']." + EX
-                        + ".LOAN_ALREADY_RETURNED.value.detail").value("Bu kitab artıq qaytarılıb"))
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['400']").exists())
+                .andExpect(jsonPath("$.info.description", containsString("no authentication")))
+                // borrow / return: the documented 409s name the exact Azerbaijani messages
+                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409'].description",
+                        containsString("Kitab hal-hazırda mövcud deyil")))
+                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409'].description",
+                        containsString("Maksimum götürmə limitinə çatmısınız")))
+                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409'].description",
+                        containsString("MEMBER_INACTIVE")))
+                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['409'].description",
+                        containsString("BOOK_ARCHIVED")))
+                .andExpect(jsonPath("$.paths['/api/v1/loans/{id}/return'].post.responses['409'].description",
+                        containsString("Bu kitab artıq qaytarılıb")))
                 .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['404']").exists())
-                // shared responses on every operation
-                .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['503']." + EX
-                        + ".CONCURRENCY_TIMEOUT.value.code").value("CONCURRENCY_TIMEOUT"))
+                .andExpect(jsonPath("$.paths['/api/v1/books/{id}/stock-adjustments'].post.responses['409'].description",
+                        containsString("NOT_ENOUGH_AVAILABLE_COPIES")))
+                .andExpect(jsonPath("$.paths['/api/v1/books/{id}/stock-adjustments'].post.responses['409'].description",
+                        containsString("TOTAL_COPIES_LIMIT_EXCEEDED")))
+                .andExpect(jsonPath("$.paths['/api/v1/books/{id}'].delete.responses['409'].description")
+                        .value("BOOK_HAS_HISTORY"))
+                .andExpect(jsonPath("$.paths['/api/v1/members/{id}'].delete.responses['409'].description")
+                        .value("MEMBER_HAS_HISTORY"))
                 .andExpect(jsonPath("$.paths['/api/v1/loans'].post.responses['503'].headers['Retry-After']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/books'].get.responses['500']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/members/{id}'].get.responses['404']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/books'].post.parameters[*].name", hasItem("Accept-Language")))
+                // schemas
                 .andExpect(jsonPath("$.components.schemas.Problem.properties.code").exists())
+                .andExpect(jsonPath("$.components.schemas.FieldViolation.properties.field").exists())
+                .andExpect(jsonPath("$.components.schemas.FieldViolation.properties.message").exists())
                 .andExpect(jsonPath("$.components.schemas.CreateBookRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.UpdateBookRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.StockAdjustmentRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.UpdateMemberRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.Book.properties.archived.type").value("boolean"))
+                .andExpect(jsonPath("$.components.schemas.Member.properties.active.type").value("boolean"))
                 .andReturn();
 
         JsonNode doc = JsonMapper.builder().build()
                 .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
-        Set<String> allowed = Set.of("200", "201", "400", "404", "409", "500", "503");
-        Set<String> operationIds = new HashSet<>();
+        Set<String> allowed = Set.of("200", "201", "204", "400", "404", "409", "500", "503");
+        Map<String, JsonNode> byOperationId = new HashMap<>();
         int operations = 0;
         for (Map.Entry<String, JsonNode> path : doc.get("paths").properties()) {
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 operations++;
-                operationIds.add(op.getValue().get("operationId").asString());
-                Set<String> codes = new HashSet<>(op.getValue().get("responses").propertyNames());
+                String label = op.getKey() + " " + path.getKey();
+                byOperationId.put(op.getValue().get("operationId").asString(), op.getValue());
+                JsonNode responses = op.getValue().get("responses");
+                Set<String> codes = new HashSet<>(responses.propertyNames());
                 // The advice is @Hidden, so springdoc must not add generic responses from the @ExceptionHandler
-                // methods. Every operation documents only codes we actually return, plus the shared 500/503.
-                assertThat(codes).as("%s %s", op.getKey(), path.getKey())
-                        .isSubsetOf(allowed).contains("400", "500", "503");
+                // methods. Every operation documents only codes we actually return, plus the shared 400/500/503.
+                assertThat(codes).as(label).isSubsetOf(allowed).contains("400", "500", "503");
+                assertThat(parameterNames(op.getValue())).as(label).contains("Accept-Language");
+                for (Map.Entry<String, JsonNode> response : responses.properties()) {
+                    if (response.getKey().startsWith("4") || response.getKey().startsWith("5")) {
+                        JsonNode content = response.getValue().get("content");
+                        assertThat(content).as("%s %s content", label, response.getKey()).isNotNull();
+                        assertThat(content.propertyNames()).as("%s %s content", label, response.getKey())
+                                .containsExactly(PROBLEM_JSON);
+                        assertThat(content.get(PROBLEM_JSON).get("schema").get("$ref").asString())
+                                .as("%s %s schema", label, response.getKey()).isEqualTo(PROBLEM_REF);
+                    }
+                }
             }
         }
-        assertThat(operations).isEqualTo(10);
-        // List responses are typed pages (PageResponse<BookResponse> etc.), not an untyped generic envelope.
-        Map<String, String> expectedItems = Map.of("/api/v1/books", "Book", "/api/v1/members", "Member",
-                "/api/v1/loans", "Loan");
-        expectedItems.forEach((path, item) -> {
-            String ref = doc.get("paths").get(path).get("get").get("responses").get("200").get("content")
-                    .get("application/json").get("schema").get("$ref").asString();
+        assertThat(operations).isEqualTo(20);
+        assertThat(byOperationId.keySet()).containsExactlyInAnyOrder(
+                "createBook", "getBook", "listBooks", "updateBook", "archiveBook", "reactivateBook", "deleteBook",
+                "adjustBookStock", "listBookStockAdjustments",
+                "createMember", "getMember", "listMembers", "updateMember", "deactivateMember", "reactivateMember",
+                "deleteMember",
+                "borrowBook", "returnLoan", "getLoan", "listLoans");
+
+        // Creates answer 201 with a Location header; a stock adjustment is 201 without one (it has no own URL).
+        for (String id : List.of("createBook", "createMember", "borrowBook")) {
+            JsonNode created = byOperationId.get(id).get("responses").get("201");
+            assertThat(created).as(id).isNotNull();
+            assertThat(created.at("/headers/Location").isMissingNode()).as(id + " Location").isFalse();
+        }
+        JsonNode adjusted = byOperationId.get("adjustBookStock").get("responses").get("201");
+        assertThat(adjusted).isNotNull();
+        assertThat(adjusted.at("/headers/Location").isMissingNode()).isTrue();
+
+        // Deletes answer 204 with no body, never 200.
+        for (String id : List.of("deleteBook", "deleteMember")) {
+            JsonNode responses = byOperationId.get(id).get("responses");
+            assertThat(responses.has("204")).as(id).isTrue();
+            assertThat(responses.has("200")).as(id).isFalse();
+            assertThat(responses.get("204").has("content")).as(id + " 204 content").isFalse();
+        }
+
+        // List responses are typed pages (PageResponse<Book> etc.), not an untyped generic envelope.
+        Map<String, String> expectedItems = Map.of("listBooks", "Book", "listMembers", "Member", "listLoans", "Loan",
+                "listBookStockAdjustments", "StockAdjustment");
+        expectedItems.forEach((id, item) -> {
+            String ref = byOperationId.get(id).at("/responses/200/content/application~1json/schema/$ref").asString();
             JsonNode pageSchema = doc.get("components").get("schemas").get(ref.substring(ref.lastIndexOf('/') + 1));
+            assertThat(pageSchema).as(id).isNotNull();
             assertThat(pageSchema.at("/properties/content/items/$ref").asString())
-                    .as(path).isEqualTo("#/components/schemas/" + item);
-            assertThat(doc.get("paths").get(path).get("get").at("/responses/200/content/application~1json/example/content/0/id")
-                    .isNumber()).as(path + " example").isTrue();
+                    .as(id).isEqualTo("#/components/schemas/" + item);
         });
-        assertThat(operationIds).containsExactlyInAnyOrder("createBook", "getBook", "listBooks", "createMember",
-                "getMember", "listMembers", "borrowBook", "returnLoan", "getLoan", "listLoans");
+
+        // The search filters are documented query parameters.
+        assertThat(parameterNames(byOperationId.get("listBooks"))).contains("q", "archived");
+        assertThat(parameterNames(byOperationId.get("listMembers"))).contains("q", "active");
+    }
+
+    private static List<String> parameterNames(JsonNode operation) {
+        List<String> names = new ArrayList<>();
+        JsonNode parameters = operation.get("parameters");
+        if (parameters != null) {
+            parameters.forEach(p -> names.add(p.get("name").asString()));
+        }
+        return names;
     }
 
     @Test

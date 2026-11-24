@@ -1,0 +1,155 @@
+# Administrator features: archived books, inactive members, books with zero copies, and the stock-adjustment log.
+# New file: physical path, no logicalFilePath and no validCheckSum (see the master changelog).
+#
+# Each changeset that alters an existing table first sets a lock timeout for its own transaction. Liquibase uses a
+# separate connection without the request-path timeouts, and ALTER TABLE needs an exclusive lock: without a timeout it
+# could wait behind a long transaction and then block every request on that table. With it the migration fails fast
+# (the application does not start) and can simply be retried.
+databaseChangeLog:
+  # One table per changeset (one transaction each): locking book and member in the same transaction could deadlock
+  # with a borrow (member, then book) served by an instance that is still running during a rolling deploy.
+  - changeSet:
+      id: 007-add-book-archived
+      author: library
+      comment: Archived books cannot start new loans; their history stays.
+      changes:
+        - sql:
+            sql: SET LOCAL lock_timeout = '10s'
+        - addColumn:
+            tableName: book
+            columns:
+              - column:
+                  name: archived
+                  type: boolean
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            tableName: book
+            columnName: archived
+
+  - changeSet:
+      id: 008-add-member-active
+      author: library
+      comment: Inactive members cannot start new loans; their history stays.
+      changes:
+        - sql:
+            sql: SET LOCAL lock_timeout = '10s'
+        - addColumn:
+            tableName: member
+            columns:
+              - column:
+                  name: active
+                  type: boolean
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            tableName: member
+            columnName: active
+
+  - changeSet:
+      id: 009-allow-zero-total-copies
+      author: library
+      comment: Withdrawing the last copy leaves a book with zero copies (V1 required at least one).
+      # One statement: a single table scan, and the rule only gets looser, so it cannot fail on existing rows.
+      # Rolling back fails (and changes nothing) while any book has zero copies.
+      changes:
+        - sql:
+            sql: SET LOCAL lock_timeout = '10s'
+        - sql:
+            sql: >-
+              ALTER TABLE book
+              DROP CONSTRAINT ck_book_total_copies_positive,
+              ADD CONSTRAINT ck_book_total_copies_non_negative CHECK (total_copies >= 0)
+      rollback:
+        - sql:
+            sql: >-
+              ALTER TABLE book
+              DROP CONSTRAINT ck_book_total_copies_non_negative,
+              ADD CONSTRAINT ck_book_total_copies_positive CHECK (total_copies >= 1)
+
+  - changeSet:
+      id: 010-create-table-book-stock-adjustment
+      author: library
+      comment: Append-only log of stock changes made by the librarian (copies added or withdrawn, with a reason).
+      # Index ix_book_stock_adjustment_book_id_id serves GET /books/{id}/stock-adjustments (book_id = ? ORDER BY id)
+      # and the FK RESTRICT check when a book is deleted.
+      changes:
+        - sql:
+            sql: SET LOCAL lock_timeout = '10s'
+        - createTable:
+            tableName: book_stock_adjustment
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_book_stock_adjustment
+              - column:
+                  name: book_id
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: type
+                  type: varchar(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: copies
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason
+                  type: varchar(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_copies_after
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: available_copies_after
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  defaultValueComputed: now()
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            constraintName: fk_book_stock_adjustment_book
+            baseTableName: book_stock_adjustment
+            baseColumnNames: book_id
+            referencedTableName: book
+            referencedColumnNames: id
+            onUpdate: RESTRICT
+            onDelete: RESTRICT
+        - sql:
+            sql: >-
+              ALTER TABLE book_stock_adjustment
+              ADD CONSTRAINT ck_book_stock_adjustment_type CHECK (type IN ('ADD', 'WITHDRAW')),
+              ADD CONSTRAINT ck_book_stock_adjustment_copies CHECK (copies BETWEEN 1 AND 10000),
+              ADD CONSTRAINT ck_book_stock_adjustment_after CHECK (
+              total_copies_after >= 0 AND available_copies_after >= 0 AND available_copies_after <= total_copies_after)
+        - createIndex:
+            indexName: ix_book_stock_adjustment_book_id_id
+            tableName: book_stock_adjustment
+            columns:
+              - column:
+                  name: book_id
+              - column:
+                  name: id
+      rollback:
+        - dropTable:
+            tableName: book_stock_adjustment

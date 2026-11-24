@@ -60,6 +60,42 @@
     {
       "key": "limitBook4Id",
       "value": ""
+    },
+    {
+      "key": "adminBookId",
+      "value": ""
+    },
+    {
+      "key": "adminMemberId",
+      "value": ""
+    },
+    {
+      "key": "adminLoanId",
+      "value": ""
+    },
+    {
+      "key": "adminIsbn",
+      "value": ""
+    },
+    {
+      "key": "adminIsbn2",
+      "value": ""
+    },
+    {
+      "key": "adminTitle",
+      "value": ""
+    },
+    {
+      "key": "adminMemberEmail",
+      "value": ""
+    },
+    {
+      "key": "adminMemberEmail2",
+      "value": ""
+    },
+    {
+      "key": "tmpBookId",
+      "value": ""
     }
   ],
   "item": [
@@ -1366,6 +1402,977 @@
                 "loans",
                 "999999999",
                 "return"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Administration",
+      "description": "Self-contained: creates its own book and member. Edit, stock adjustments (ADD / WITHDRAW with reason), archive and deactivate (returns still work), search, and deleting only records without history. These endpoints are not admin-only: the API has no authentication.",
+      "item": [
+        {
+          "name": "Create book with 2 copies",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = String(Date.now()).slice(-9) + String(Math.floor(Math.random() * 10));",
+                  "pm.collectionVariables.set(\"adminIsbn\", \"978\" + n);",
+                  "pm.collectionVariables.set(\"adminIsbn2\", \"979\" + n);",
+                  "pm.collectionVariables.set(\"adminTitle\", \"Redaktə olunmuş \" + n);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"new book is not archived\", function () { pm.expect(b.archived).to.eql(false); pm.expect(b.totalCopies).to.eql(2); pm.expect(b.availableCopies).to.eql(2); });",
+                  "pm.collectionVariables.set(\"adminBookId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Admin Test Kitabı\",\n  \"author\": \"Postman\",\n  \"isbn\": \"{{adminIsbn}}\",\n  \"totalCopies\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create member",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = Date.now() + \".\" + Math.floor(Math.random() * 100000);",
+                  "pm.collectionVariables.set(\"adminMemberEmail\", \"admin.\" + n + \"@example.az\");",
+                  "pm.collectionVariables.set(\"adminMemberEmail2\", \"Admin.Renamed.\" + n + \"@Example.AZ\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"new member is active\", function () { pm.expect(pm.response.json().active).to.eql(true); });",
+                  "pm.collectionVariables.set(\"adminMemberId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Admin Test Üzv\",\n  \"email\": \"{{adminMemberEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit book metadata -> 200, stock unchanged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"metadata replaced\", function () { pm.expect(b.title).to.eql(pm.collectionVariables.get(\"adminTitle\")); pm.expect(b.isbn).to.eql(pm.collectionVariables.get(\"adminIsbn2\")); });",
+                  "pm.test(\"stock and archived untouched\", function () { pm.expect(b.totalCopies).to.eql(2); pm.expect(b.availableCopies).to.eql(2); pm.expect(b.archived).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{adminTitle}}\",\n  \"author\": \"Postman\",\n  \"isbn\": \"{{adminIsbn2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit book with availableCopies -> 400 MALFORMED_REQUEST",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"code is MALFORMED_REQUEST\", function () { pm.expect(pm.response.json().code).to.eql(\"MALFORMED_REQUEST\"); });",
+                  "pm.test(\"errors[] names availableCopies\", function () { pm.expect(pm.response.json().errors.map(function (e) { return e.field; })).to.include(\"availableCopies\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"X\",\n  \"author\": \"Y\",\n  \"availableCopies\": 99\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add 3 copies -> 201 (no Location)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "const a = pm.response.json();",
+                  "pm.test(\"both stock columns went up by 3\", function () { pm.expect(a.type).to.eql(\"ADD\"); pm.expect(a.totalCopiesAfter).to.eql(5); pm.expect(a.availableCopiesAfter).to.eql(5); });",
+                  "pm.test(\"reason kept\", function () { pm.expect(a.reason).to.eql(\"Yeni nüsxələr alındı\"); });",
+                  "pm.test(\"no Location header\", function () { pm.expect(pm.response.headers.has(\"Location\")).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/stock-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "stock-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"ADD\",\n  \"copies\": 3,\n  \"reason\": \"Yeni nüsxələr alındı\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Borrow one copy -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set(\"adminLoanId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": {{adminBookId}},\n  \"memberId\": {{adminMemberId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Withdraw 5 copies (one is borrowed) -> 409 NOT_ENOUGH_AVAILABLE_COPIES",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"code is NOT_ENOUGH_AVAILABLE_COPIES\", function () { pm.expect(pm.response.json().code).to.eql(\"NOT_ENOUGH_AVAILABLE_COPIES\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/stock-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "stock-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"WITHDRAW\",\n  \"copies\": 5,\n  \"reason\": \"Hamısını sil\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Withdraw the 4 copies on the shelf -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "const a = pm.response.json();",
+                  "pm.test(\"only shelf copies withdrawn; the borrowed copy remains\", function () { pm.expect(a.totalCopiesAfter).to.eql(1); pm.expect(a.availableCopiesAfter).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/stock-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "stock-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"WITHDRAW\",\n  \"copies\": 4,\n  \"reason\": \"Cildi zədələnib\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stock history -> 2 entries, oldest first",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "const p = pm.response.json();",
+                  "pm.test(\"ADD then WITHDRAW\", function () { pm.expect(p.totalElements).to.eql(2); pm.expect(p.content[0].type).to.eql(\"ADD\"); pm.expect(p.content[1].type).to.eql(\"WITHDRAW\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/stock-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "stock-adjustments"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Archive the book -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"archived\", function () { pm.expect(pm.response.json().archived).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/archive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "archive"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrow the archived book -> 409 BOOK_ARCHIVED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"code is BOOK_ARCHIVED\", function () { pm.expect(pm.response.json().code).to.eql(\"BOOK_ARCHIVED\"); });",
+                  "pm.test(\"Azerbaijani message\", function () { pm.expect(pm.response.json().detail).to.eql(\"Kitab arxivdədir və götürülə bilməz\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": {{adminBookId}},\n  \"memberId\": {{adminMemberId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Return the loan of the archived book -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"RETURNED\", function () { pm.expect(pm.response.json().status).to.eql(\"RETURNED\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{adminLoanId}}/return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{adminLoanId}}",
+                "return"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get book -> copy back on the shelf",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"total 1, available 1\", function () { const b = pm.response.json(); pm.expect(b.totalCopies).to.eql(1); pm.expect(b.availableCopies).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reactivate the book -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"not archived\", function () { pm.expect(pm.response.json().archived).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}/reactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}",
+                "reactivate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deactivate the member -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"inactive\", function () { pm.expect(pm.response.json().active).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{adminMemberId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{adminMemberId}}",
+                "deactivate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrow as an inactive member -> 409 MEMBER_INACTIVE (English)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"code is MEMBER_INACTIVE\", function () { pm.expect(pm.response.json().code).to.eql(\"MEMBER_INACTIVE\"); });",
+                  "pm.test(\"English message\", function () { pm.expect(pm.response.json().detail).to.eql(\"The member is inactive and cannot borrow books\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept-Language",
+                "value": "en"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": {{adminBookId}},\n  \"memberId\": {{adminMemberId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reactivate the member -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"active\", function () { pm.expect(pm.response.json().active).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{adminMemberId}}/reactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{adminMemberId}}",
+                "reactivate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Edit member -> 200, e-mail lower-cased",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "const m = pm.response.json();",
+                  "pm.test(\"details replaced, e-mail lower-case\", function () { pm.expect(m.fullName).to.eql(\"Admin Renamed\"); pm.expect(m.email).to.eql(pm.collectionVariables.get(\"adminMemberEmail2\").toLowerCase()); pm.expect(m.active).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{adminMemberId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{adminMemberId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Admin Renamed\",\n  \"email\": \"{{adminMemberEmail2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Search books by title text -> finds the book",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"the edited book is found\", function () { const ids = pm.response.json().content.map(function (b) { return b.id; }); pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"adminBookId\"))); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books?q={{adminTitle}}&archived=false",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{adminTitle}}"
+                },
+                {
+                  "key": "archived",
+                  "value": "false"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the book with history -> 409 BOOK_HAS_HISTORY",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"code is BOOK_HAS_HISTORY\", function () { pm.expect(pm.response.json().code).to.eql(\"BOOK_HAS_HISTORY\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{adminBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{adminBookId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the member with history -> 409 MEMBER_HAS_HISTORY",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"code is MEMBER_HAS_HISTORY\", function () { pm.expect(pm.response.json().code).to.eql(\"MEMBER_HAS_HISTORY\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{adminMemberId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{adminMemberId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create a book by mistake",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set(\"tmpBookId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Səhvən yaradılmış kitab\",\n  \"author\": \"Postman\",\n  \"totalCopies\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete it -> 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"empty body\", function () { pm.expect(pm.response.text()).to.eql(\"\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{tmpBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{tmpBookId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get the deleted book -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"code is BOOK_NOT_FOUND\", function () { pm.expect(pm.response.json().code).to.eql(\"BOOK_NOT_FOUND\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{tmpBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{tmpBookId}}"
               ]
             }
           }
