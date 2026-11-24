@@ -36,9 +36,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class LoanControllerV1Test extends WebSliceTestBase {
 
     private static final LoanResponseV1 ACTIVE = new LoanResponseV1(10L, 1L, 2L, LoanStatus.ACTIVE,
-            LocalDate.of(2026, 11, 16), null);
+            LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 30), null, false);
     private static final LoanResponseV1 RETURNED = new LoanResponseV1(10L, 1L, 2L, LoanStatus.RETURNED,
-            LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 20));
+            LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 20), false);
 
     @Test
     void borrowReturns201WithLocation() throws Exception {
@@ -113,7 +113,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
 
     @Test
     void listPassesFiltersAndPaging() throws Exception {
-        given(loanService.list(eq(2L), eq(LoanStatus.ACTIVE), any(), any())).willReturn(new PageResponse<>(List.of(ACTIVE), 1, 5, 6, 2));
+        given(loanService.list(eq(2L), eq(LoanStatus.ACTIVE), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(ACTIVE), 1, 5, 6, 2));
 
         mvc.perform(get("/api/v1/loans").param("memberId", "2").param("status", "ACTIVE")
                         .param("page", "1").param("size", "5"))
@@ -122,16 +122,16 @@ class LoanControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.page").value(1));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(loanService).list(eq(2L), eq(LoanStatus.ACTIVE), any(), captor.capture());
+        verify(loanService).list(eq(2L), eq(LoanStatus.ACTIVE), org.mockito.ArgumentMatchers.anyBoolean(), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
     }
 
     @Test
     void listWithoutFiltersPassesNulls() throws Exception {
-        given(loanService.list(isNull(), isNull(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        given(loanService.list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
         mvc.perform(get("/api/v1/loans")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
-        verify(loanService).list(isNull(), isNull(), any(), any());
+        verify(loanService).list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any());
     }
 
     @ParameterizedTest
@@ -139,7 +139,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     void unknownStatusIsInvalidParameterListingAllowedValues(String value) throws Exception {
         if (value.isEmpty()) {
             // An empty status means "no filter" (Spring converts "" to null for an optional enum).
-            given(loanService.list(isNull(), isNull(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+            given(loanService.list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
             mvc.perform(get("/api/v1/loans").param("status", value)).andExpect(status().isOk());
             return;
         }
@@ -158,7 +158,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("memberId"))
                 .andExpect(jsonPath("$.errors[0].message").value("Müsbət tam ədəd olmalıdır"));
-        verify(loanService, never()).list(any(), any(), any(), any());
+        verify(loanService, never()).list(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any());
     }
 
     @Test

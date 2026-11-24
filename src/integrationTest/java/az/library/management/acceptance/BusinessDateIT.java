@@ -82,4 +82,29 @@ class BusinessDateIT extends AbstractAcceptanceIT {
         assertThat(returned.json().path("returnDate").asString()).isEqualTo("2026-03-10");
         assertThat(db.availableCopies(book)).isEqualTo(1);
     }
+
+    @Test
+    void aLoanIsDueAfter14DaysAndOverdueFromTheDayAfter() {
+        clock.setInstant(LAST_SECOND_OF_MARCH_10_IN_BAKU);
+        long member = db.member();
+        long book = db.book(2);
+        Response borrowed = api.borrow(book, member);
+        assertThat(borrowed.json().path("dueDate").asString()).isEqualTo("2026-03-24");
+        assertThat(borrowed.json().path("overdue").asBoolean()).isFalse();
+        long returnedLoan = api.borrow(book, member).id();
+        api.returnLoan(returnedLoan);
+
+        // 23:59:59 on the due date in Baku: not overdue yet.
+        clock.setInstant(Instant.parse("2026-03-24T19:59:59Z"));
+        assertThat(api.getLoan(borrowed.id()).json().path("overdue").asBoolean()).isFalse();
+        assertThat(api.get("/api/v1/loans?overdue=true").json().path("totalElements").asLong()).isZero();
+
+        // Midnight in Baku: overdue. A returned loan is never overdue.
+        clock.setInstant(Instant.parse("2026-03-24T20:00:00Z"));
+        assertThat(api.getLoan(borrowed.id()).json().path("overdue").asBoolean()).isTrue();
+        assertThat(api.getLoan(returnedLoan).json().path("overdue").asBoolean()).isFalse();
+        Response overdue = api.get("/api/v1/loans?overdue=true");
+        assertThat(overdue.json().path("totalElements").asLong()).isEqualTo(1);
+        assertThat(overdue.json().path("content").get(0).path("id").asLong()).isEqualTo(borrowed.id());
+    }
 }

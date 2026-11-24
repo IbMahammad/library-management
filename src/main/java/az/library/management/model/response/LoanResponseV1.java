@@ -19,7 +19,12 @@ public record LoanResponseV1(
         @Schema(description = "Calendar date in the business time zone (Asia/Baku)", example = "2026-11-16",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDate borrowDate,
+        @Schema(description = "borrowDate + 14 days", example = "2026-11-30", requiredMode = Schema.RequiredMode.REQUIRED)
+        LocalDate dueDate,
         @Schema(description = "Calendar date in the business time zone (Asia/Baku); null while ACTIVE",
                 example = "2026-11-20", nullable = true)
-        LocalDate returnDate) {
+        LocalDate returnDate,
+        @Schema(description = "ACTIVE and today (Asia/Baku) is after dueDate (computed, not stored)", example = "false",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean overdue) {
 }

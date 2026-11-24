@@ -79,8 +79,9 @@ public class LoanService {
 
         // 6. Insert and flush now, so a database error surfaces here (and rolls back step 5), not during COMMIT.
         Instant now = clock.instant();
+        LocalDate today = businessDate(now);
         LoanEntity loan = new LoanEntity(bookRepository.getReferenceById(bookId),
-                memberRepository.getReferenceById(memberId), businessDate(now), now);
+                memberRepository.getReferenceById(memberId), today, today.plusDays(properties.loanPeriodDays()), now);
         return toResponse(loanRepository.saveAndFlush(loan));
     }
 
@@ -117,16 +118,21 @@ public class LoanService {
         return toResponse(loan);
     }
 
-    /** A librarian lists any loans; a member only their own (asking for another member's loans is 403). */
+    /**
+     * A librarian lists any loans; a member only their own (asking for another member's loans is 403).
+     * {@code overdue = true} keeps only ACTIVE loans whose due date has passed.
+     */
     @Transactional(readOnly = true)
-    public PageResponse<LoanResponseV1> list(Long memberId, LoanStatus status, CurrentUser user, Pageable pageable) {
+    public PageResponse<LoanResponseV1> list(Long memberId, LoanStatus status, boolean overdue, CurrentUser user,
+                                             Pageable pageable) {
         if (!user.isLibrarian()) {
             if (memberId != null && !memberId.equals(user.memberId())) {
                 throw new ApiException(ErrorCode.FORBIDDEN);
             }
             memberId = user.memberId();
         }
-        return PageResponse.from(loanRepository.search(memberId, status, pageable), LoanService::toResponse);
+        LocalDate dueBefore = overdue ? businessDate(clock.instant()) : null;
+        return PageResponse.from(loanRepository.search(memberId, status, dueBefore, pageable), this::toResponse);
     }
 
     /** The calendar date of {@code instant} in the business zone, whatever the clock's own zone is. */
@@ -134,8 +140,10 @@ public class LoanService {
         return LocalDate.ofInstant(instant, properties.businessZone());
     }
 
-    static LoanResponseV1 toResponse(LoanEntity loan) {
+    /** {@code overdue} is computed for today in the business zone, so it is never stale in the database. */
+    LoanResponseV1 toResponse(LoanEntity loan) {
+        boolean overdue = loan.getStatus() == LoanStatus.ACTIVE && businessDate(clock.instant()).isAfter(loan.getDueDate());
         return new LoanResponseV1(loan.getId(), loan.getBook().getId(), loan.getMember().getId(), loan.getStatus(),
-                loan.getBorrowDate(), loan.getReturnDate());
+                loan.getBorrowDate(), loan.getDueDate(), loan.getReturnDate(), overdue);
     }
 }

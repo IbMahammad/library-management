@@ -51,6 +51,9 @@ public class LoanEntity {
     @Column(name = "borrow_date", nullable = false, updatable = false)
     private LocalDate borrowDate;
 
+    @Column(name = "due_date", nullable = false, updatable = false)
+    private LocalDate dueDate;
+
     @Column(name = "return_date", updatable = false)
     private LocalDate returnDate;
 
@@ -58,10 +61,11 @@ public class LoanEntity {
     private Instant createdAt;
 
     /** A new ACTIVE loan. */
-    public LoanEntity(BookEntity book, MemberEntity member, LocalDate borrowDate, Instant createdAt) {
+    public LoanEntity(BookEntity book, MemberEntity member, LocalDate borrowDate, LocalDate dueDate, Instant createdAt) {
         this.book = Objects.requireNonNull(book, "book");
         this.member = Objects.requireNonNull(member, "member");
         this.borrowDate = Objects.requireNonNull(borrowDate, "borrowDate");
+        this.dueDate = Objects.requireNonNull(dueDate, "dueDate");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.status = LoanStatus.ACTIVE;
     }

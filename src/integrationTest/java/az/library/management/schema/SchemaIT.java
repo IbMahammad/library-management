@@ -96,6 +96,7 @@ class SchemaIT extends AbstractAcceptanceIT {
             assertThat(count(st, "SELECT max(n) FROM (SELECT count(*) AS n FROM loan WHERE status = 'ACTIVE' GROUP BY member_id) x"))
                     .isEqualTo(3);
             assertThat(count(st, "SELECT count(*) FROM app_user WHERE role = 'LIBRARIAN'")).isOne();
+            assertThat(count(st, "SELECT count(*) FROM loan WHERE status = 'ACTIVE' AND due_date < CURRENT_DATE")).as("overdue").isOne();
             assertThat(count(st, "SELECT count(*) FROM app_user WHERE password_hash LIKE '$2a$12$%'")).isEqualTo(4);
             assertThat(dev.api().get("/api/v1/books/1").status()).isIn(200, 401);
         } finally {

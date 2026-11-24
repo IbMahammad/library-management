@@ -59,6 +59,8 @@ server:
 library:
   business-zone: ${LIBRARY_BUSINESS_ZONE:Asia/Baku}
   max-active-loans: 3
+  # A loan is due this many days after it was borrowed; an ACTIVE loan past its due date is "overdue".
+  loan-period-days: 14
   security:
     # Required, at least 32 bytes; the application does not start without it (see .env.example).
     jwt-secret: ${JWT_SECRET:}

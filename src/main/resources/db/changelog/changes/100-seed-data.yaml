@@ -112,6 +112,7 @@ databaseChangeLog:
               - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
               - column: { name: status, value: ACTIVE }
               - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 30" }
+              - column: { name: due_date, valueComputed: "CURRENT_DATE - 30 + 14" }
         - insert:
             tableName: loan
             columns:
@@ -119,6 +120,7 @@ databaseChangeLog:
               - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
               - column: { name: status, value: ACTIVE }
               - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 3" }
+              - column: { name: due_date, valueComputed: "CURRENT_DATE - 3 + 14" }
         - insert:
             tableName: loan
             columns:
@@ -126,6 +128,7 @@ databaseChangeLog:
               - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
               - column: { name: status, value: ACTIVE }
               - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 1" }
+              - column: { name: due_date, valueComputed: "CURRENT_DATE - 1 + 14" }
         # aysel: one RETURNED loan (history only; it does not affect stock).
         - insert:
             tableName: loan
@@ -134,6 +137,7 @@ databaseChangeLog:
               - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'aysel@example.az')" }
               - column: { name: status, value: RETURNED }
               - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 60" }
+              - column: { name: due_date, valueComputed: "CURRENT_DATE - 60 + 14" }
               - column: { name: return_date, valueComputed: "CURRENT_DATE - 50" }
 
         # One adjustment per book; total_copies_after equals the book's current total, available_copies_after is the

@@ -63,7 +63,7 @@ class LoanServiceTest {
     void setUp() {
         // The clock runs in UTC on purpose: the service must convert to the business zone itself.
         service = new LoanService(loanRepository, bookRepository, memberRepository,
-                new LibraryProperties(ZoneId.of("Asia/Baku"), 3), Clock.fixed(LATE_EVENING_UTC, ZoneOffset.UTC));
+                new LibraryProperties(ZoneId.of("Asia/Baku"), 3, 14), Clock.fixed(LATE_EVENING_UTC, ZoneOffset.UTC));
         when(bookRepository.getReferenceById(BOOK_ID)).thenReturn(entity(new BookEntity("T", "A", null, 1, Instant.EPOCH), BOOK_ID));
         when(memberRepository.getReferenceById(MEMBER_ID)).thenReturn(entity(new MemberEntity("M", "m@x.az", Instant.EPOCH), MEMBER_ID));
     }
@@ -138,7 +138,7 @@ class LoanServiceTest {
         order.verify(bookRepository).decrementAvailableCopies(BOOK_ID);
         order.verify(loanRepository).saveAndFlush(any());
         assertThat(loan).isEqualTo(new LoanResponseV1(LOAN_ID, BOOK_ID, MEMBER_ID, LoanStatus.ACTIVE,
-                LocalDate.of(2026, 11, 17), null));
+                LocalDate.of(2026, 11, 17), LocalDate.of(2026, 12, 1), null, false));
     }
 
     @Test
@@ -158,7 +158,8 @@ class LoanServiceTest {
         when(loanRepository.markReturned(eq(LOAN_ID), any())).thenReturn(1);
         when(bookRepository.incrementAvailableCopies(BOOK_ID)).thenReturn(1);
         LoanEntity stored = entity(new LoanEntity(bookRepository.getReferenceById(BOOK_ID),
-                memberRepository.getReferenceById(MEMBER_ID), LocalDate.of(2026, 11, 1), Instant.EPOCH), LOAN_ID);
+                memberRepository.getReferenceById(MEMBER_ID), LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 15),
+                Instant.EPOCH), LOAN_ID);
         when(loanRepository.findById(LOAN_ID)).thenReturn(Optional.of(stored));
 
         service.returnLoan(LOAN_ID, LIBRARIAN);
@@ -204,16 +205,38 @@ class LoanServiceTest {
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(loanRepository, never()).markReturned(anyLong(), any());
 
-        assertThatThrownBy(() -> service.list(MEMBER_ID, null, OTHER_MEMBER, Pageable.unpaged()))
+        assertThatThrownBy(() -> service.list(MEMBER_ID, null, false, OTHER_MEMBER, Pageable.unpaged()))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test
     void aMemberListsOnlyTheirOwnLoans() {
-        when(loanRepository.search(any(), any(), any())).thenReturn(Page.empty());
+        when(loanRepository.search(any(), any(), any(), any())).thenReturn(Page.empty());
 
-        service.list(null, LoanStatus.ACTIVE, OWNER, Pageable.unpaged());
+        service.list(null, LoanStatus.ACTIVE, false, OWNER, Pageable.unpaged());
 
-        verify(loanRepository).search(MEMBER_ID, LoanStatus.ACTIVE, Pageable.unpaged());
+        verify(loanRepository).search(MEMBER_ID, LoanStatus.ACTIVE, null, Pageable.unpaged());
+    }
+
+    @Test
+    void overdueMeansActiveAndDueBeforeTodayInTheBusinessZone() {
+        when(loanRepository.search(any(), any(), any(), any())).thenReturn(Page.empty());
+
+        service.list(null, null, true, LIBRARIAN, Pageable.unpaged());
+
+        verify(loanRepository).search(null, null, LocalDate.of(2026, 11, 17), Pageable.unpaged());
+    }
+
+    @Test
+    void anActiveLoanIsOverdueOnlyAfterItsDueDate() {
+        LoanEntity dueToday = entity(new LoanEntity(bookRepository.getReferenceById(BOOK_ID),
+                memberRepository.getReferenceById(MEMBER_ID), LocalDate.of(2026, 11, 3), LocalDate.of(2026, 11, 17),
+                Instant.EPOCH), LOAN_ID);
+        LoanEntity dueYesterday = entity(new LoanEntity(bookRepository.getReferenceById(BOOK_ID),
+                memberRepository.getReferenceById(MEMBER_ID), LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 16),
+                Instant.EPOCH), LOAN_ID + 1);
+
+        assertThat(service.toResponse(dueToday).overdue()).isFalse();
+        assertThat(service.toResponse(dueYesterday).overdue()).isTrue();
     }
 }

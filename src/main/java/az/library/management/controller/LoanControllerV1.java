@@ -42,7 +42,8 @@ public class LoanControllerV1 {
     private final LoanService loanService;
 
     @Operation(operationId = "borrowBook", summary = "Borrow a book",
-            description = "Creates an ACTIVE loan with borrowDate = today (Asia/Baku) and takes one copy off the shelf. "
+            description = "Creates an ACTIVE loan with borrowDate = today (Asia/Baku), dueDate = borrowDate + 14 days, "
+                    + "and takes one copy off the shelf. "
                     + "Checked in this order: member exists, member is active, book exists, book is not archived, "
                     + "a copy is available, the member has fewer than 3 ACTIVE loans. A 409 means nothing was changed. "
                     + "A MEMBER may only borrow for their own memberId (otherwise 403).")
@@ -93,11 +94,13 @@ public class LoanControllerV1 {
             @RequestParam(name = "memberId", required = false) @Positive(message = "{validation.positive}") Long memberId,
             @Parameter(description = "Only loans in this status (case-sensitive)")
             @RequestParam(name = "status", required = false) LoanStatus status,
+            @Parameter(description = "true: only ACTIVE loans whose dueDate has passed")
+            @RequestParam(name = "overdue", defaultValue = "false") boolean overdue,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "{validation.min}") @Max(value = Paging.MAX_PAGE, message = "{validation.max}") int page,
             @RequestParam(name = "size", defaultValue = "20")
             @Min(value = 1, message = "{validation.min}") @Max(value = Paging.MAX_SIZE, message = "{validation.max}") int size,
             @AuthenticationPrincipal Jwt jwt) {
-        return loanService.list(memberId, status, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
+        return loanService.list(memberId, status, overdue, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
     }
 }

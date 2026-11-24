@@ -44,11 +44,17 @@ public interface LoanRepository extends JpaRepository<LoanEntity, Long> {
             nativeQuery = true)
     int markReturned(@Param("id") long id, @Param("returnDate") LocalDate returnDate);
 
-    /** null = no filter. Book and member stay unloaded proxies, so a page costs one query (plus the count). */
+    /**
+     * null = no filter; {@code dueBefore} keeps only ACTIVE loans due before that date (overdue loans). Book and member
+     * stay unloaded proxies, so a page costs one query (plus the count).
+     */
     @Query("""
             select l from LoanEntity l
             where (:memberId is null or l.member.id = :memberId)
               and (:status is null or l.status = :status)
+              and (cast(:dueBefore as LocalDate) is null
+                   or (l.status = az.library.management.model.enums.LoanStatus.ACTIVE and l.dueDate < :dueBefore))
             """)
-    Page<LoanEntity> search(@Param("memberId") Long memberId, @Param("status") LoanStatus status, Pageable pageable);
+    Page<LoanEntity> search(@Param("memberId") Long memberId, @Param("status") LoanStatus status,
+                            @Param("dueBefore") LocalDate dueBefore, Pageable pageable);
 }

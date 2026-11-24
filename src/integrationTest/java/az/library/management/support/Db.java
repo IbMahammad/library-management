@@ -143,11 +143,12 @@ public final class Db {
                 ps.setLong(1, bookId);
                 assertThat(ps.executeUpdate()).as("fixture: book %d has a copy to lend", bookId).isEqualTo(1);
             }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO loan (book_id, member_id, status, borrow_date) "
-                    + "VALUES (?, ?, 'ACTIVE', ?) RETURNING id")) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO loan (book_id, member_id, status, borrow_date, due_date) "
+                    + "VALUES (?, ?, 'ACTIVE', ?, ?) RETURNING id")) {
                 ps.setLong(1, bookId);
                 ps.setLong(2, memberId);
                 ps.setDate(3, Date.valueOf(OLD_BORROW_DATE));
+                ps.setDate(4, Date.valueOf(OLD_BORROW_DATE.plusDays(14)));
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
                     id = rs.getLong(1);
@@ -162,9 +163,9 @@ public final class Db {
 
     /** RETURNED loan (history only; does not touch stock). */
     public long returnedLoan(long bookId, long memberId) {
-        return queryLong("INSERT INTO loan (book_id, member_id, status, borrow_date, return_date) "
-                        + "VALUES (?, ?, 'RETURNED', ?, ?) RETURNING id",
-                bookId, memberId, Date.valueOf(OLD_BORROW_DATE), Date.valueOf(OLD_BORROW_DATE.plusDays(7)));
+        return queryLong("INSERT INTO loan (book_id, member_id, status, borrow_date, due_date, return_date) "
+                        + "VALUES (?, ?, 'RETURNED', ?, ?, ?) RETURNING id",
+                bookId, memberId, Date.valueOf(OLD_BORROW_DATE), Date.valueOf(OLD_BORROW_DATE.plusDays(14)), Date.valueOf(OLD_BORROW_DATE.plusDays(7)));
     }
 
     // ------------------------------------------------------------------------------------------ reads (fresh tx)

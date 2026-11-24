@@ -13,6 +13,8 @@ databaseChangeLog:
               - column: { name: member_id, type: bigint, constraints: { nullable: false } }
               - column: { name: status, type: varchar(16), constraints: { nullable: false } }
               - column: { name: borrow_date, type: date, constraints: { nullable: false } }
+              # borrow_date + library.loan-period-days (14), fixed when the loan is created.
+              - column: { name: due_date, type: date, constraints: { nullable: false } }
               - column: { name: return_date, type: date }
               - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
         - addForeignKeyConstraint:
@@ -35,6 +37,7 @@ databaseChangeLog:
             sql: >-
               ALTER TABLE loan
               ADD CONSTRAINT ck_loan_status CHECK (status IN ('ACTIVE', 'RETURNED')),
+              ADD CONSTRAINT ck_loan_due_date CHECK (due_date >= borrow_date),
               ADD CONSTRAINT ck_loan_status_return_date CHECK (
               (status = 'ACTIVE' AND return_date IS NULL)
               OR (status = 'RETURNED' AND return_date IS NOT NULL AND return_date >= borrow_date))

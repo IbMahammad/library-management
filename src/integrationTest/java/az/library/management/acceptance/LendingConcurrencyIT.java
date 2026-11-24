@@ -74,8 +74,9 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
         List<Response> responses;
         try (LockBlocker blocker = new LockBlocker(DATABASE).lockBook(book); Workers workers = new Workers(6)) {
             blocker.execute("UPDATE book SET available_copies = available_copies - 1 WHERE id = ?", book);
-            blocker.execute("INSERT INTO loan (book_id, member_id, status, borrow_date) "
-                    + "VALUES (?, ?, 'ACTIVE', ?)", book, holder, Date.valueOf(LocalDate.of(2026, 1, 1)));
+            blocker.execute("INSERT INTO loan (book_id, member_id, status, borrow_date, due_date) "
+                    + "VALUES (?, ?, 'ACTIVE', ?, ?)", book, holder, Date.valueOf(LocalDate.of(2026, 1, 1)),
+                    Date.valueOf(LocalDate.of(2026, 1, 15)));
             List<Future<Response>> futures = new ArrayList<>();
             for (long member : members) {
                 futures.add(workers.submit(() -> api.borrow(book, member)));
