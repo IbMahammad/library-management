@@ -300,4 +300,14 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
+
+    @Test
+    void anEchoedUnknownPropertyNameIsCappedAt100Characters() throws Exception {
+        String name = "x".repeat(300);
+        mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"T\",\"author\":\"A\",\"totalCopies\":1,\"" + name + "\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value("x".repeat(100) + "..."));
+    }
 }

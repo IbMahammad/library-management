@@ -14,7 +14,6 @@
 #   * `integrationTest` starts an embedded native PostgreSQL 18 process (zonky). PostgreSQL refuses to run as
 #     root, and build steps run as root. It also downloads platform-specific binaries and would make every
 #     image build slow and flaky.
-#   * `dockerIntegrationTest` needs a Docker daemon, which a build step does not have (and must not have).
 # Run `.\gradlew.bat check` on the host before building the image. See docs/docker.md.
 
 ############################

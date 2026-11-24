@@ -32,8 +32,7 @@ Optional but recommended: run the tests on the host before building the image. T
 .\gradlew.bat integrationTest
 ```
 
-`integrationTest` uses an embedded PostgreSQL process and does **not** need Docker.
-`dockerIntegrationTest` is the only task that uses Docker (Testcontainers).
+`integrationTest` uses an embedded PostgreSQL process and does **not** need Docker. No Gradle task uses Docker.
 
 ## 2. Configure
 
@@ -41,8 +40,15 @@ Optional but recommended: run the tests on the host before building the image. T
 Copy-Item .env.example .env
 ```
 
-`.env` is git-ignored. The defaults are fine for local use. Edit it before the **first** launch if you want
-different database credentials or ports. Compose stops with `POSTGRES_PASSWORD is not set` if `.env` is missing.
+`.env` is git-ignored. **Set `JWT_SECRET` before the first launch**: the placeholder `change-me` is deliberately too
+short, and the app refuses to start without a secret of at least 32 characters. Generate one (PowerShell 7):
+
+```powershell
+[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+```
+
+and paste it as `JWT_SECRET=...` into `.env`. The other defaults are fine for local use. Compose stops with
+`POSTGRES_PASSWORD is not set` / `JWT_SECRET is not set` if `.env` is missing.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -51,9 +57,16 @@ different database credentials or ports. Compose stops with `POSTGRES_PASSWORD i
 | `POSTGRES_PASSWORD` | `library-local-only` | Database password (first initialisation only) |
 | `DB_HOST_PORT` | `5432` | Host port for PostgreSQL, bound to `127.0.0.1` |
 | `LIBRARY_BUSINESS_ZONE` | `Asia/Baku` | Business time zone for borrow and return dates |
+| `JWT_SECRET` | `change-me` (invalid) | Key that signs login tokens; at least 32 characters, required |
+| `CORS_ALLOWED_ORIGINS` | empty | Browser origins allowed to call the API cross-origin; empty = none |
 | `APP_MEMORY_LIMIT` | `1g` | App container memory limit. JVM heap = 70% of it |
 
 The app receives `SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/<POSTGRES_DB>` and the matching username and password from `compose.yaml`.
+Compose runs the app with `SPRING_PROFILES_ACTIVE=dev`, so Liquibase also loads the **dev seed data** (4 books,
+4 members, 4 logins, 4 loans, 4 stock adjustments; logins in the README). This is a local development stack only.
+
+> **Upgrading from the version before the security refactor:** the migration history was rewritten. Run
+> `docker compose down -v` once to drop the old schema (this deletes the local data), then `docker compose up --build -d`.
 
 ## 3. First launch
 
@@ -67,7 +80,7 @@ What happens:
 2. The image is built. The **first build is slow** (several minutes) because Gradle downloads its distribution and every dependency. Later builds reuse a BuildKit cache and only recompile when `src/main` changes.
 3. `db` starts and initialises an empty cluster in the `library-management_pgdata` volume.
 4. `app` starts only after `db` is **healthy** (`pg_isready` over TCP).
-5. On startup the app runs the **Liquibase migrations**, then Hibernate validates the schema (`ddl-auto: validate`).
+5. On startup the app runs the **Liquibase migrations** (and, in the dev profile, the seed data), then Hibernate validates the schema (`ddl-auto: validate`).
 
 Watch it come up:
 
@@ -100,6 +113,17 @@ API documentation (open in a browser):
 
 ```powershell
 Start-Process http://localhost:8080/swagger-ui.html
+```
+
+In Swagger UI, call `POST /api/v1/auth/login` with `{"username":"librarian","password":"Librarian123!"}`, copy the
+`accessToken`, click **Authorize** and paste it. Every other endpoint needs that token.
+
+From PowerShell:
+
+```powershell
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/v1/auth/login -ContentType application/json `
+  -Body '{"username":"librarian","password":"Librarian123!"}'
+Invoke-RestMethod http://localhost:8080/api/v1/books -Headers @{ Authorization = "Bearer $($login.accessToken)" }
 ```
 
 Inspect the database with a client (DBeaver, IntelliJ Database tool): host `127.0.0.1`, port `5432`
@@ -264,11 +288,11 @@ build and launch are left to you. Each check names the file and quotes the relev
 | 3 | **DB hostname**: the app reaches PostgreSQL by service name | OK | `compose.yaml` `SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-library}`; `application.yaml` reads `SPRING_DATASOURCE_URL`. |
 | 4 | **Ports**: app 8080 and DB, both loopback-only | OK | `application.yaml` `port: 8080`; `Dockerfile` `EXPOSE 8080`; `compose.yaml` `"127.0.0.1:8080:8080"` (changed to loopback after the security review); `compose.yaml` `"127.0.0.1:${DB_HOST_PORT:-5432}:5432"`. No context path or separate management port, so `/actuator/health` is on 8080. |
 | 5 | **Readiness checks** | OK | `compose.yaml` `pg_isready -h 127.0.0.1` (TCP); `compose.yaml` `condition: service_healthy`; `Dockerfile` `HEALTHCHECK` (bash `/dev/tcp`, `GET /actuator/health`, expects `HTTP/... 200`); `application.yaml` `include: health,info`, `application.yaml` probes enabled. **Verified on the host jar:** `/actuator/health` returned 200 `{"status":"UP"}`. |
-| 6 | **Migrations at startup** | OK | `build.gradle` `spring-boot-starter-liquibase`; `application.yaml` `change-log: classpath:db/changelog/db.changelog-master.yaml` (present, with `changes/V1__create_book_table.yaml` … `V5__add_admin_features.yaml`); `application.yaml` Liquibase gets its own DataSource without request timeouts; `application.yaml` `ddl-auto: validate`. **Verified:** every integration test boots the app with Liquibase + validate on PostgreSQL 18.6, and the packaged jar reported "Previously run: 6, Run: 0" against an already-migrated database (checksums and paths match); V5 (3 changesets, added later) runs once on such a database. |
+| 6 | **Migrations at startup** | OK | `build.gradle` `spring-boot-starter-liquibase`; `application.yaml` `change-log: classpath:db/changelog/db.changelog-master.yaml` (present, with `changes/001-book.yaml` … `006-indexes.yaml` and the dev-only `100-seed-data.yaml`); `application.yaml` Liquibase gets its own DataSource without request timeouts; `application.yaml` `ddl-auto: validate`. **Verified:** every integration test boots the app with Liquibase + validate on PostgreSQL 18.6, and `SchemaIT` runs the dev profile on a fresh database (seed loaded, consistent). Not verified in a container (user check). |
 | 7 | **Volume path** (PostgreSQL 18 layout) | OK (static) | `compose.yaml` `postgres:18-alpine`; `compose.yaml` `pgdata:/var/lib/postgresql`; `compose.yaml` named volume. **Not run:** persistence across `down`/`up` is the user's first-launch check (README). |
 | 8 | **Non-root user, privileges** | OK (static) | `Dockerfile` `useradd --uid 10001`; `Dockerfile` `USER 10001:10001`; `compose.yaml` app `no-new-privileges`, `compose.yaml` app `cap_drop: [ALL]`; `compose.yaml` db `no-new-privileges`. The two lines added after the security review (`cap_drop`, db `no-new-privileges`) are unexercised: if a service fails to start because of them, remove that line. |
 | 9 | Build context includes the Gradle wrapper jar | OK | `.dockerignore`: `*`, then `!gradlew`, `!gradle`, `!src` minus `src/test` and `src/integrationTest`; no `*.jar` exclusion. |
 | 10 | CRLF / exec-bit safety for `gradlew` | OK | `Dockerfile` `sed -i 's/\r$//' gradlew && chmod +x gradlew`; `.gitattributes` `* text=auto eol=lf`. |
 | 11 | Business zone passed through | OK | `compose.yaml` `LIBRARY_BUSINESS_ZONE`; `application.yaml` `business-zone: ${LIBRARY_BUSINESS_ZONE:Asia/Baku}`. The container JVM runs in UTC; business dates use the configured zone, not the JVM zone (tests rerun with `-Duser.timezone=UTC` and `America/Los_Angeles` pass). |
-| 12 | Secrets are not baked into the image or committed | OK | `.gitignore` `.env`; `.env` is outside the `.dockerignore` allowlist; `compose.yaml` and `compose.yaml` require `POSTGRES_PASSWORD` from `.env`. |
+| 12 | Secrets are not baked into the image or committed | OK | `.gitignore` `.env`; `.env` is outside the `.dockerignore` allowlist; `compose.yaml` requires `POSTGRES_PASSWORD` and `JWT_SECRET` from `.env`; `.env.example` holds only an invalid `JWT_SECRET` placeholder. |
 | 13 | No obsolete `version:` key in Compose | OK | `compose.yaml` `name: library-management`. |
