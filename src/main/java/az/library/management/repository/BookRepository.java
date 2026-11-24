@@ -75,15 +75,23 @@ public interface BookRepository extends JpaRepository<BookEntity, Long> {
     @Query(value = "DELETE FROM book WHERE id = :id", nativeQuery = true)
     int deleteBook(@Param("id") long id);
 
-    /** {@code text} is a lower-case LIKE pattern, {@code isbnText} the same pattern without hyphens; null = no filter. */
-    @Query("""
-            select b from BookEntity b
-            where (:archived is null or b.archived = :archived)
-              and (:text is null
-                   or lower(b.title) like :text escape '\\'
-                   or lower(b.author) like :text escape '\\'
-                   or lower(replace(b.isbn, '-', '')) like :isbnText escape '\\')
-            """)
-    Page<BookEntity> search(@Param("text") String text, @Param("isbnText") String isbnText,
-                            @Param("archived") Boolean archived, Pageable pageable);
+    /**
+     * Text search ({@code text}: lower-case LIKE pattern, {@code isbnText}: the same without hyphens). Each condition is
+     * written exactly like a trigram index expression in 006-indexes.yaml, so PostgreSQL can use those indexes.
+     */
+    String TEXT_SEARCH_SQL = """
+            SELECT * FROM book b
+            WHERE (lower(b.title) LIKE :text ESCAPE '\\'
+                   OR lower(b.author) LIKE :text ESCAPE '\\'
+                   OR lower(replace(b.isbn, '-', '')) LIKE :isbnText ESCAPE '\\')
+              AND (CAST(:archived AS boolean) IS NULL OR b.archived = :archived)
+            """;
+
+    @Query(value = TEXT_SEARCH_SQL, countQuery = "SELECT count(*) FROM (" + TEXT_SEARCH_SQL + ") matches", nativeQuery = true)
+    Page<BookEntity> searchByText(@Param("text") String text, @Param("isbnText") String isbnText,
+                                  @Param("archived") Boolean archived, Pageable pageable);
+
+    /** All books, optionally only archived (true) or only not archived (false). */
+    @Query("select b from BookEntity b where (:archived is null or b.archived = :archived)")
+    Page<BookEntity> findAllFiltered(@Param("archived") Boolean archived, Pageable pageable);
 }

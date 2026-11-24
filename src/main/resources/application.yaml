@@ -29,6 +29,8 @@ spring:
     user: ${spring.datasource.username}
     password: ${spring.datasource.password}
     analytics-enabled: false
+    # The dev seed data (context "dev") never runs unless a profile sets contexts to dev (application-dev.yaml).
+    contexts: default
   jackson:
     deserialization:
       # Server-owned fields (id, availableCopies, status, borrowDate, returnDate, createdAt) are rejected, not ignored.

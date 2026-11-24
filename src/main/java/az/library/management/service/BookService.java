@@ -11,6 +11,7 @@ import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.StockAdjustmentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -52,8 +53,10 @@ public class BookService {
     @Transactional(readOnly = true)
     public PageResponse<BookResponseV1> search(String query, Boolean archived, Pageable pageable) {
         String text = LikePatterns.contains(query);
-        String isbnText = text == null ? null : LikePatterns.contains(query.replace("-", ""));
-        return PageResponse.from(bookRepository.search(text, isbnText, archived, pageable), BookService::toResponse);
+        Page<BookEntity> page = text == null
+                ? bookRepository.findAllFiltered(archived, pageable)
+                : bookRepository.searchByText(text, LikePatterns.contains(query.replace("-", "")), archived, pageable);
+        return PageResponse.from(page, BookService::toResponse);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

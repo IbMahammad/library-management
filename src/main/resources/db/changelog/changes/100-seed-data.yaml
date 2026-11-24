@@ -1,0 +1,176 @@
+# Development seed data: 4 rows per table. Runs ONLY with the "dev" Liquibase context (application-dev.yaml); the
+# default context in application.yaml never runs it.
+#
+# What the rows are for (Postman and manual tests):
+#   books   1 "Əli və Nino"   3 copies, 2 on the shelf     4 "Köhnə kataloq"  archived      -> 409 BOOK_ARCHIVED
+#           2 "Dəli Kür"      1 copy,   0 on the shelf     -> 409 BOOK_UNAVAILABLE
+#           3 "Ölüm hökmü"    5 copies, 4 on the shelf
+#   members aysel  active, no ACTIVE loan, one RETURNED loan (normal borrower)
+#           rashad active, 3 ACTIVE loans (one of them overdue)   -> 409 LOAN_LIMIT_REACHED
+#           leyla  inactive                                        -> 409 MEMBER_INACTIVE
+#           elvin  active, no loans
+#   logins  librarian / Librarian123!  (LIBRARIAN)
+#           aysel, rashad, elvin / Member123!  (MEMBER, linked to the member with that name)
+#   The hashes below are BCrypt (strength 12) from Spring Security's BCryptPasswordEncoder. These are dev-only test
+#   passwords: never reuse them anywhere else.
+#
+# Stock is consistent: available_copies = total_copies - ACTIVE loans, and each book's latest stock adjustment
+# records its current total. Loan dates are relative to the day the seed runs, so one loan is always overdue.
+databaseChangeLog:
+  - changeSet:
+      id: 100-seed-dev-data
+      author: library
+      context: dev
+      changes:
+        - insert:
+            tableName: book
+            columns:
+              - column: { name: title, value: "Əli və Nino" }
+              - column: { name: author, value: "Qurban Səid" }
+              - column: { name: isbn, value: "978-9952-34-123-4" }
+              - column: { name: total_copies, valueNumeric: 3 }
+              - column: { name: available_copies, valueNumeric: 2 }
+        - insert:
+            tableName: book
+            columns:
+              - column: { name: title, value: "Dəli Kür" }
+              - column: { name: author, value: "İsmayıl Şıxlı" }
+              - column: { name: isbn, value: "978-9952-34-200-2" }
+              - column: { name: total_copies, valueNumeric: 1 }
+              - column: { name: available_copies, valueNumeric: 0 }
+        - insert:
+            tableName: book
+            columns:
+              - column: { name: title, value: "Ölüm hökmü" }
+              - column: { name: author, value: "İlyas Əfəndiyev" }
+              - column: { name: total_copies, valueNumeric: 5 }
+              - column: { name: available_copies, valueNumeric: 4 }
+        - insert:
+            tableName: book
+            columns:
+              - column: { name: title, value: "Köhnə kataloq" }
+              - column: { name: author, value: "Naməlum Müəllif" }
+              - column: { name: total_copies, valueNumeric: 1 }
+              - column: { name: available_copies, valueNumeric: 1 }
+              - column: { name: archived, valueBoolean: true }
+
+        - insert:
+            tableName: member
+            columns:
+              - column: { name: full_name, value: "Aysel Məmmədova" }
+              - column: { name: email, value: "aysel@example.az" }
+        - insert:
+            tableName: member
+            columns:
+              - column: { name: full_name, value: "Rəşad Əliyev" }
+              - column: { name: email, value: "rashad@example.az" }
+        - insert:
+            tableName: member
+            columns:
+              - column: { name: full_name, value: "Leyla Həsənova" }
+              - column: { name: email, value: "leyla@example.az" }
+              - column: { name: active, valueBoolean: false }
+        - insert:
+            tableName: member
+            columns:
+              - column: { name: full_name, value: "Elvin Quliyev" }
+              - column: { name: email, value: "elvin@example.az" }
+
+        - insert:
+            tableName: app_user
+            columns:
+              - column: { name: username, value: librarian }
+              - column: { name: password_hash, value: "$2a$12$la3I9jJQrqaW9..CTOGFkOoSuO55kXPPCYi6k9sT/VNBF/bB3vnl6" }
+              - column: { name: role, value: LIBRARIAN }
+        - insert:
+            tableName: app_user
+            columns:
+              - column: { name: username, value: aysel }
+              - column: { name: password_hash, value: "$2a$12$pvjsPkKopFHMnF1h49nsj.GUtXF2VEWHVtsvNV.BrUTw/Z.TCrrU." }
+              - column: { name: role, value: MEMBER }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'aysel@example.az')" }
+        - insert:
+            tableName: app_user
+            columns:
+              - column: { name: username, value: rashad }
+              - column: { name: password_hash, value: "$2a$12$9svad6.UaRSxvIBt0X6Cd.vcZ4ucdyhgqLOHsCI21G6o0n7iLEEmK" }
+              - column: { name: role, value: MEMBER }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
+        - insert:
+            tableName: app_user
+            columns:
+              - column: { name: username, value: elvin }
+              - column: { name: password_hash, value: "$2a$12$bBVOPKV5c6AgTD2HQQ1Bre/k.CfyVtpl20lL0uW6quEFol3LmY7Da" }
+              - column: { name: role, value: MEMBER }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'elvin@example.az')" }
+
+        # rashad: 3 ACTIVE loans, the first one borrowed 30 days ago (overdue with the 14-day loan period).
+        - insert:
+            tableName: loan
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Əli və Nino')" }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
+              - column: { name: status, value: ACTIVE }
+              - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 30" }
+        - insert:
+            tableName: loan
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Dəli Kür')" }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
+              - column: { name: status, value: ACTIVE }
+              - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 3" }
+        - insert:
+            tableName: loan
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Ölüm hökmü')" }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'rashad@example.az')" }
+              - column: { name: status, value: ACTIVE }
+              - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 1" }
+        # aysel: one RETURNED loan (history only; it does not affect stock).
+        - insert:
+            tableName: loan
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Əli və Nino')" }
+              - column: { name: member_id, valueComputed: "(SELECT id FROM member WHERE email = 'aysel@example.az')" }
+              - column: { name: status, value: RETURNED }
+              - column: { name: borrow_date, valueComputed: "CURRENT_DATE - 60" }
+              - column: { name: return_date, valueComputed: "CURRENT_DATE - 50" }
+
+        # One adjustment per book; total_copies_after equals the book's current total, available_copies_after is the
+        # shelf count right after the change (before the ACTIVE loans above were made).
+        - insert:
+            tableName: book_stock_adjustment
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Əli və Nino')" }
+              - column: { name: type, value: ADD }
+              - column: { name: copies, valueNumeric: 1 }
+              - column: { name: reason, value: "Yeni nüsxə alındı" }
+              - column: { name: total_copies_after, valueNumeric: 3 }
+              - column: { name: available_copies_after, valueNumeric: 3 }
+        - insert:
+            tableName: book_stock_adjustment
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Dəli Kür')" }
+              - column: { name: type, value: WITHDRAW }
+              - column: { name: copies, valueNumeric: 1 }
+              - column: { name: reason, value: "Nüsxə itib" }
+              - column: { name: total_copies_after, valueNumeric: 1 }
+              - column: { name: available_copies_after, valueNumeric: 1 }
+        - insert:
+            tableName: book_stock_adjustment
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Ölüm hökmü')" }
+              - column: { name: type, value: WITHDRAW }
+              - column: { name: copies, valueNumeric: 1 }
+              - column: { name: reason, value: "Cildi zədələnib" }
+              - column: { name: total_copies_after, valueNumeric: 5 }
+              - column: { name: available_copies_after, valueNumeric: 5 }
+        - insert:
+            tableName: book_stock_adjustment
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Köhnə kataloq')" }
+              - column: { name: type, value: WITHDRAW }
+              - column: { name: copies, valueNumeric: 1 }
+              - column: { name: reason, value: "Arxivdən əvvəl artıq nüsxə çıxarıldı" }
+              - column: { name: total_copies_after, valueNumeric: 1 }
+              - column: { name: available_copies_after, valueNumeric: 1 }

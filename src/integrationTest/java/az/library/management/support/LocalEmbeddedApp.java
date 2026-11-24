@@ -38,6 +38,8 @@ public final class LocalEmbeddedApp {
         if (!portGiven) {
             appArgs.add("--server.port=8080");
         }
+        // Dev profile: Liquibase loads the seed data (logins documented in README.md).
+        appArgs.add("--spring.profiles.active=dev");
 
         ConfigurableApplicationContext context = new SpringApplicationBuilder(Application.class)
                 .run(appArgs.toArray(String[]::new));

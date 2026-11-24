@@ -1,0 +1,5 @@
+# Development profile (docker compose and the local launcher use it): loads the seed data in
+# db/changelog/changes/100-seed-data.yaml. Never enable it outside local development.
+spring:
+  liquibase:
+    contexts: dev

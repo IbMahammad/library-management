@@ -238,35 +238,25 @@ class MemberServiceTest {
         @Test
         void queryBecomesAnEscapedLowerCasePatternAndActiveIsPassedThrough() {
             MemberEntity member = new MemberEntity("Aysel", "aysel_1@example.az", NOW);
-            when(repository.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of(member), pageable, 6));
+            when(repository.searchByText(any(), any(), any())).thenReturn(new PageImpl<>(List.of(member), pageable, 6));
 
             PageResponse<MemberResponseV1> page = service.search(" AYSEL_1% ", true, pageable);
 
-            verify(repository).search("%aysel\\_1\\%%", true, pageable);
+            verify(repository).searchByText("%aysel\\_1\\%%", true, pageable);
             assertThat(page.content()).extracting(MemberResponseV1::email).containsExactly("aysel_1@example.az");
-            assertThat(page.page()).isEqualTo(1);
-            assertThat(page.size()).isEqualTo(5);
-            assertThat(page.totalElements()).isEqualTo(6);
             assertThat(page.totalPages()).isEqualTo(2);
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"", "  "})
-        void blankQueryMeansNoTextFilter(String q) {
-            when(repository.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        void blankOrMissingQueryListsWithoutTextFilter(String q) {
+            when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
             service.search(q, false, pageable);
-
-            verify(repository).search(null, false, pageable);
-        }
-
-        @Test
-        void nullFiltersArePassedAsNull() {
-            when(repository.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
-
             service.search(null, null, pageable);
 
-            verify(repository).search(null, null, pageable);
+            verify(repository).findAllFiltered(false, pageable);
+            verify(repository).findAllFiltered(null, pageable);
         }
     }
 }

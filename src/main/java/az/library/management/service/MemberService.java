@@ -10,6 +10,7 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -48,8 +49,11 @@ public class MemberService {
     /** {@code query} matches the full name or e-mail; null filters are not applied. */
     @Transactional(readOnly = true)
     public PageResponse<MemberResponseV1> search(String query, Boolean active, Pageable pageable) {
-        return PageResponse.from(memberRepository.search(LikePatterns.contains(query), active, pageable),
-                MemberService::toResponse);
+        String text = LikePatterns.contains(query);
+        Page<MemberEntity> page = text == null
+                ? memberRepository.findAllFiltered(active, pageable)
+                : memberRepository.searchByText(text, active, pageable);
+        return PageResponse.from(page, MemberService::toResponse);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

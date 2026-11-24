@@ -1,5 +1,3 @@
-# Tətbiqin Docker image-ini qurur: əvvəl Gradle ilə JAR faylı yığılır, sonra həmin JAR yalnız Java işlədən
-# kiçik image-də, root olmayan istifadəçi ilə başladılır.
 # Library Management REST API - container image.
 #
 # Two stages:

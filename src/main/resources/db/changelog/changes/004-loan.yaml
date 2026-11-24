@@ -1,0 +1,40 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-create-loan
+      author: library
+      comment: Loan history. Rows are never deleted; RESTRICT keeps books and members with history from being deleted.
+      changes:
+        - createTable:
+            tableName: loan
+            columns:
+              - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
+                          constraints: { primaryKey: true, primaryKeyName: pk_loan } }
+              - column: { name: book_id, type: bigint, constraints: { nullable: false } }
+              - column: { name: member_id, type: bigint, constraints: { nullable: false } }
+              - column: { name: status, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: borrow_date, type: date, constraints: { nullable: false } }
+              - column: { name: return_date, type: date }
+              - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: fk_loan_book
+            baseTableName: loan
+            baseColumnNames: book_id
+            referencedTableName: book
+            referencedColumnNames: id
+            onUpdate: RESTRICT
+            onDelete: RESTRICT
+        - addForeignKeyConstraint:
+            constraintName: fk_loan_member
+            baseTableName: loan
+            baseColumnNames: member_id
+            referencedTableName: member
+            referencedColumnNames: id
+            onUpdate: RESTRICT
+            onDelete: RESTRICT
+        - sql:
+            sql: >-
+              ALTER TABLE loan
+              ADD CONSTRAINT ck_loan_status CHECK (status IN ('ACTIVE', 'RETURNED')),
+              ADD CONSTRAINT ck_loan_status_return_date CHECK (
+              (status = 'ACTIVE' AND return_date IS NULL)
+              OR (status = 'RETURNED' AND return_date IS NOT NULL AND return_date >= borrow_date))

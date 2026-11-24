@@ -1,0 +1,36 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-create-app-user
+      author: library
+      comment: >-
+        Login accounts. Usernames are stored lower-case, so they are unique case-insensitively. A MEMBER account is
+        linked to exactly one member and a LIBRARIAN account to none. Deleting a member (allowed only without loan
+        history) also deletes its login.
+      changes:
+        - createTable:
+            tableName: app_user
+            columns:
+              - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
+                          constraints: { primaryKey: true, primaryKeyName: pk_app_user } }
+              - column: { name: username, type: varchar(50),
+                          constraints: { nullable: false, unique: true, uniqueConstraintName: uq_app_user_username } }
+              # BCrypt hash (60 characters), never the password itself.
+              - column: { name: password_hash, type: varchar(100), constraints: { nullable: false } }
+              - column: { name: role, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: member_id, type: bigint,
+                          constraints: { unique: true, uniqueConstraintName: uq_app_user_member } }
+              - column: { name: enabled, type: boolean, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: fk_app_user_member
+            baseTableName: app_user
+            baseColumnNames: member_id
+            referencedTableName: member
+            referencedColumnNames: id
+            onDelete: CASCADE
+        - sql:
+            sql: >-
+              ALTER TABLE app_user
+              ADD CONSTRAINT ck_app_user_username_lower_case CHECK (username = lower(username)),
+              ADD CONSTRAINT ck_app_user_role CHECK (role IN ('LIBRARIAN', 'MEMBER')),
+              ADD CONSTRAINT ck_app_user_member_link CHECK ((role = 'MEMBER') = (member_id IS NOT NULL))

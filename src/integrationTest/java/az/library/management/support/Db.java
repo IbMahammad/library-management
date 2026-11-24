@@ -37,9 +37,9 @@ public final class Db {
 
     // ------------------------------------------------------------------------------------------ reset
 
-    /** Every application table, children first (book_stock_adjustment and loan reference book/member). */
+    /** Every application table (TRUNCATE of several tables at once handles the foreign keys between them). */
     public void truncateAll() {
-        execute("TRUNCATE book_stock_adjustment, loan, member, book RESTART IDENTITY");
+        execute("TRUNCATE app_user, book_stock_adjustment, loan, member, book RESTART IDENTITY");
     }
 
     // ------------------------------------------------------------------------------------------ fixtures

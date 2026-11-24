@@ -33,11 +33,20 @@ public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
     @Query(value = "DELETE FROM member WHERE id = :id", nativeQuery = true)
     int deleteMember(@Param("id") long id);
 
-    /** {@code text} is a lower-case LIKE pattern; null = no filter. */
-    @Query("""
-            select m from MemberEntity m
-            where (:active is null or m.active = :active)
-              and (:text is null or lower(m.fullName) like :text escape '\\' or m.email like :text escape '\\')
-            """)
-    Page<MemberEntity> search(@Param("text") String text, @Param("active") Boolean active, Pageable pageable);
+    /**
+     * Text search ({@code text}: lower-case LIKE pattern). Each condition is written exactly like a trigram index
+     * expression in 006-indexes.yaml, so PostgreSQL can use those indexes. E-mails are already stored lower-case.
+     */
+    String TEXT_SEARCH_SQL = """
+            SELECT * FROM member m
+            WHERE (lower(m.full_name) LIKE :text ESCAPE '\\' OR m.email LIKE :text ESCAPE '\\')
+              AND (CAST(:active AS boolean) IS NULL OR m.active = :active)
+            """;
+
+    @Query(value = TEXT_SEARCH_SQL, countQuery = "SELECT count(*) FROM (" + TEXT_SEARCH_SQL + ") matches", nativeQuery = true)
+    Page<MemberEntity> searchByText(@Param("text") String text, @Param("active") Boolean active, Pageable pageable);
+
+    /** All members, optionally only active (true) or only inactive (false). */
+    @Query("select m from MemberEntity m where (:active is null or m.active = :active)")
+    Page<MemberEntity> findAllFiltered(@Param("active") Boolean active, Pageable pageable);
 }

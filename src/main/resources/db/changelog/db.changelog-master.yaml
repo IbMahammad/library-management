@@ -1,36 +1,12 @@
-# Liquibase-in əsas (master) changelog faylı: miqrasiya fayllarını düzgün ardıcıllıqla qoşur.
-# Verilənlər bazası sxemini yalnız Liquibase yaradır; Hibernate onu sadəcə yoxlayır.
-# Liquibase master changelog. Liquibase owns the schema; Hibernate only validates it (ddl-auto=validate).
-#
-# RULES
-#  * Changesets are IMMUTABLE once applied to any shared environment: Liquibase stores an MD5 checksum per changeset
-#    and refuses to start when an applied changeset was edited. Fix mistakes with a NEW changeset, never by editing.
-#  * One changeset per logical change, author "library", explicit rollback for every changeset.
-#  * Changelogs are YAML with native change types; a `sql` change is used only where Liquibase OSS has no native type
-#    (named CHECK constraints, partial indexes).
-#  * Files are included in dependency order (loan references book and member).
-#  * File names follow V<n>__<description>.yaml. Once a file has been applied, its name is as immutable as its changesets.
-#  * V1-V4 were renamed from 001-book.sql / 002-member.sql / 003-loan.sql and later converted from formatted SQL to
-#    YAML. Their changesets carry logicalFilePath: <original path> (existing databases keep the stored identity) and
-#    validCheckSum: <checksum of the original SQL changeset> (existing databases keep validating). Never remove either,
-#    never add changesets to V1-V4. New files (V5+) use their physical path, NO logicalFilePath and NO validCheckSum.
-#    Never add logicalFilePath to this master or to an include: it would be inherited and change identities.
+# Liquibase owns the schema; Hibernate only validates it (ddl-auto=validate).
+# Files run in this order (loan references book and member). Once a changeset has run on a shared database, never
+# edit it: add a new changeset instead.
 databaseChangeLog:
-  - include:
-      file: changes/V1__create_book_table.yaml
-      relativeToChangelogFile: true
-  - include:
-      file: changes/V2__create_member_table.yaml
-      relativeToChangelogFile: true
-  - include:
-      file: changes/V3__create_loan_table.yaml
-      relativeToChangelogFile: true
-  - include:
-      file: changes/V4__add_loan_indexes.yaml
-      relativeToChangelogFile: true
-  - include:
-      file: changes/V5__add_admin_features.yaml
-      relativeToChangelogFile: true
-  - include:
-      file: changes/V6__drop_active_slot.yaml
-      relativeToChangelogFile: true
+  - include: { file: changes/001-book.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/002-member.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/003-app-user.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/004-loan.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/005-stock-adjustment.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/006-indexes.yaml, relativeToChangelogFile: true }
+  # Runs only with the "dev" Liquibase context (set in application-dev.yaml).
+  - include: { file: changes/100-seed-data.yaml, relativeToChangelogFile: true }

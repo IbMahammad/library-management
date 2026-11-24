@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-book
+      author: library
+      comment: Book catalogue. Stock changes only through guarded relative UPDATEs (see BookRepository).
+      changes:
+        - createTable:
+            tableName: book
+            columns:
+              - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
+                          constraints: { primaryKey: true, primaryKeyName: pk_book } }
+              - column: { name: title, type: varchar(255), constraints: { nullable: false } }
+              - column: { name: author, type: varchar(255), constraints: { nullable: false } }
+              # NULLs are distinct in a unique constraint, so any number of books may have no ISBN.
+              - column: { name: isbn, type: varchar(17), constraints: { unique: true, uniqueConstraintName: uq_book_isbn } }
+              - column: { name: total_copies, type: integer, constraints: { nullable: false } }
+              - column: { name: available_copies, type: integer, constraints: { nullable: false } }
+              - column: { name: archived, type: boolean, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
+        # Liquibase OSS has no addCheckConstraint, so CHECK constraints are plain SQL.
+        # total_copies may reach 0 when the librarian withdraws the last copy.
+        - sql:
+            sql: >-
+              ALTER TABLE book
+              ADD CONSTRAINT ck_book_total_copies_non_negative CHECK (total_copies >= 0),
+              ADD CONSTRAINT ck_book_available_copies_non_negative CHECK (available_copies >= 0),
+              ADD CONSTRAINT ck_book_available_copies_le_total CHECK (available_copies <= total_copies)

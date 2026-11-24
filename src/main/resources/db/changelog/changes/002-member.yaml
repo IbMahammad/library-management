@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-member
+      author: library
+      comment: Library members. The e-mail is stored lower-case, so the plain unique constraint is case-insensitive.
+      changes:
+        - createTable:
+            tableName: member
+            columns:
+              - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
+                          constraints: { primaryKey: true, primaryKeyName: pk_member } }
+              - column: { name: full_name, type: varchar(255), constraints: { nullable: false } }
+              - column: { name: email, type: varchar(254),
+                          constraints: { nullable: false, unique: true, uniqueConstraintName: uq_member_email } }
+              - column: { name: active, type: boolean, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
+        - sql:
+            sql: ALTER TABLE member ADD CONSTRAINT ck_member_email_lower_case CHECK (email = lower(email))

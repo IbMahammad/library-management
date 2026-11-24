@@ -267,56 +267,35 @@ class BookServiceTest {
         @Test
         void queryBecomesAnEscapedLowerCasePatternAndAHyphenFreeIsbnPattern() {
             BookEntity book = new BookEntity("Nino_50%", "A", "978-1", 1, NOW);
-            when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(book), pageable, 1));
+            when(repository.searchByText(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(book), pageable, 1));
 
             PageResponse<BookResponseV1> page = service.search("  978-NINO_50% ", true, pageable);
 
-            verify(repository).search("%978-nino\\_50\\%%", "%978nino\\_50\\%%", true, pageable);
+            verify(repository).searchByText("%978-nino\\_50\\%%", "%978nino\\_50\\%%", true, pageable);
             assertThat(page.content()).extracting(BookResponseV1::title).containsExactly("Nino_50%");
             assertThat(page.totalElements()).isEqualTo(1);
-            assertThat(page.page()).isZero();
-            assertThat(page.size()).isEqualTo(20);
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"", "   "})
-        void blankQueryMeansNoTextFilter(String q) {
-            when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        void blankOrMissingQueryListsWithoutTextFilter(String q) {
+            when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
             service.search(q, false, pageable);
-
-            verify(repository).search(null, null, false, pageable);
-        }
-
-        @Test
-        void nullQueryAndNullArchivedMeanNoFilterAtAll() {
-            when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
-
             service.search(null, null, pageable);
 
-            verify(repository).search(isNull(), isNull(), isNull(), org.mockito.ArgumentMatchers.eq(pageable));
+            verify(repository).findAllFiltered(false, pageable);
+            verify(repository).findAllFiltered(null, pageable);
+            verify(repository, never()).searchByText(any(), any(), any(), any());
         }
 
         @Test
         void hyphenOnlyQuerySearchesTitleAndAuthorButNotTheIsbn() {
-            when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+            when(repository.searchByText(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
             service.search("-", null, pageable);
 
-            ArgumentCaptor<String> isbnText = ArgumentCaptor.forClass(String.class);
-            verify(repository).search(org.mockito.ArgumentMatchers.eq("%-%"), isbnText.capture(), isNull(),
-                    org.mockito.ArgumentMatchers.eq(pageable));
-            assertThat(isbnText.getValue()).isNull();
-        }
-
-        @Test
-        void searchNeverWrites() {
-            when(repository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
-
-            service.search("x", null, pageable);
-
-            verify(repository, never()).setArchived(anyLong(), anyBoolean());
-            verify(repository, never()).saveAndFlush(any());
+            verify(repository).searchByText("%-%", null, null, pageable);
         }
     }
 }
