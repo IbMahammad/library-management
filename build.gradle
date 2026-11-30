@@ -60,7 +60,6 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     integrationTestImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    integrationTestImplementation 'org.awaitility:awaitility'
     // Real PostgreSQL 18 binaries started as a local process (no Docker).
     integrationTestImplementation "io.zonky.test:embedded-postgres:${embeddedPostgresVersion}"
     integrationTestImplementation platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:${embeddedPostgresBinariesVersion}")

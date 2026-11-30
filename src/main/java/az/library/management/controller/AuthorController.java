@@ -7,6 +7,7 @@ import az.library.management.model.response.PageResponse;
 import az.library.management.service.AuthorService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -41,6 +42,7 @@ public class AuthorController {
     private final AuthorService authorService;
 
     @Operation(summary = "Add an author")
+    @ApiResponse(responseCode = "201", description = "Created")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AuthorResponse> create(@Valid @RequestBody AuthorCreateRequest request) {
         AuthorResponse created = authorService.create(request);

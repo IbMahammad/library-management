@@ -7,6 +7,7 @@ import az.library.management.config.WebConfig;
 import az.library.management.security.SecurityConfig;
 import az.library.management.security.SecurityProblemHandler;
 import az.library.management.service.AuthService;
+import az.library.management.service.AuthorService;
 import az.library.management.service.BookService;
 import az.library.management.service.LoanService;
 import az.library.management.service.MemberService;
@@ -44,7 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Renders the real OpenAPI document and Swagger UI redirect inside a web slice (springdoc auto-config imported). */
-@WebMvcTest(controllers = {BookController.class, MemberController.class, LoanController.class, AuthController.class})
+@WebMvcTest(controllers = {BookController.class, MemberController.class, LoanController.class, AuthController.class,
+        AuthorController.class})
 @Import({LocaleConfig.class, WebConfig.class, TimeConfig.class, OpenApiConfig.class, SecurityConfig.class,
         SecurityProblemHandler.class})
 @TestPropertySource(properties = "library.security.jwt-secret=web-slice-test-secret-0123456789-abcdefghij")
@@ -61,7 +63,9 @@ class OpenApiDocumentTest {
             "POST /api/members", "GET /api/members", "GET /api/members/me", "GET /api/members/{id}",
             "PUT /api/members/{id}", "DELETE /api/members/{id}", "POST /api/members/{id}/deactivate",
             "POST /api/members/{id}/reactivate",
-            "POST /api/loans", "GET /api/loans", "GET /api/loans/{id}", "POST /api/loans/{id}/return");
+            "POST /api/loans", "GET /api/loans", "GET /api/loans/{id}", "POST /api/loans/{id}/return",
+            "POST /api/authors", "GET /api/authors", "GET /api/authors/{id}", "PUT /api/authors/{id}",
+            "DELETE /api/authors/{id}");
 
     @Autowired
     private MockMvc mvc;
@@ -80,6 +84,9 @@ class OpenApiDocumentTest {
 
     @MockitoBean
     private AuthService authService;
+
+    @MockitoBean
+    private AuthorService authorService;
 
     @Test
     void apiDocsDescribeTheContract() throws Exception {
@@ -117,10 +124,26 @@ class OpenApiDocumentTest {
             assertThat(parameterNames(entry.getValue())).as(entry.getKey() + " parameters").doesNotContain("user");
         }
 
+        // Every create endpoint answers 201 Created (springdoc cannot read the status inside a ResponseEntity).
+        for (String create : List.of("POST /api/books", "POST /api/members", "POST /api/authors", "POST /api/loans",
+                "POST /api/books/{id}/stock-adjustments")) {
+            assertThat(responseCodes(operations.get(create))).as(create + " responses").containsExactly("201");
+            assertThat(operations.get(create).path("responses").path("201").path("content").path("application/json")
+                    .path("schema").isMissingNode()).as(create + " 201 body").isFalse();
+        }
+
         // The filters and the paging are documented query parameters.
         assertThat(parameterNames(operations.get("GET /api/books"))).contains("q", "archived", "page", "size");
         assertThat(parameterNames(operations.get("GET /api/members"))).contains("q", "active", "page", "size");
         assertThat(parameterNames(operations.get("GET /api/loans"))).contains("memberId", "status", "overdue", "page");
+    }
+
+    private static List<String> responseCodes(JsonNode operation) {
+        List<String> codes = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> response : operation.get("responses").properties()) {
+            codes.add(response.getKey());
+        }
+        return codes;
     }
 
     private static List<String> parameterNames(JsonNode operation) {

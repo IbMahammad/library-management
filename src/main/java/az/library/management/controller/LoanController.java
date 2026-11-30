@@ -8,6 +8,7 @@ import az.library.management.security.CurrentUser;
 import az.library.management.service.LoanService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -37,6 +38,7 @@ public class LoanController {
     private final LoanService loanService;
 
     @Operation(summary = "Borrow a book", description = "A MEMBER may borrow only for their own memberId.")
+    @ApiResponse(responseCode = "201", description = "Created")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<LoanResponse> borrow(@Valid @RequestBody LoanCreateRequest request, CurrentUser user) {
         LoanResponse created = loanService.borrow(request, user);

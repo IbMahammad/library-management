@@ -25,8 +25,9 @@ import java.util.Locale;
  * unique constraint {@code uq_member_email} is case-insensitive; GlobalExceptionHandler maps a violation to
  * 409 MEMBER_EMAIL_ALREADY_EXISTS.
  *
- * <p>Every change loads the member with {@code findByIdForUpdate} (the same lock a borrow takes). Hibernate writes every
- * column of a changed entity, so without the lock an edit could undo a concurrent deactivation.
+ * <p>Edit, deactivate and reactivate load the member with {@code findByIdForUpdate} (the same lock a borrow takes).
+ * Hibernate writes every column of a changed entity, so without the lock an edit could undo a concurrent deactivation.
+ * Delete needs no lock: the foreign key fk_loan_member stops it if a loan appears at the same moment.
  */
 @Service
 @RequiredArgsConstructor

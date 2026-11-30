@@ -1,6 +1,8 @@
 package az.library.management.schema;
 
 import az.library.management.support.AbstractAcceptanceIT;
+import az.library.management.support.ApiClient;
+import az.library.management.support.ApiClient.Response;
 import az.library.management.support.AppInstance;
 import org.junit.jupiter.api.Test;
 
@@ -87,9 +89,18 @@ class SchemaIT extends AbstractAcceptanceIT {
             assertThat(count(st, "SELECT count(*) FROM loan WHERE status = 'ACTIVE' AND due_date < CURRENT_DATE")).as("overdue").isOne();
             assertThat(count(st, "SELECT count(*) FROM app_user WHERE password_hash LIKE '$2a$12$%'")).isEqualTo(4);
             assertThat(dev.api().get("/api/books/1").status()).isIn(200, 401);
+            // The documented dev logins (README, Postman) really work with the seeded hashes.
+            assertThat(devLogin(dev, "librarian", "Librarian123!").status()).as("librarian login").isEqualTo(200);
+            for (String member : List.of("aysel", "rashad", "elvin")) {
+                assertThat(devLogin(dev, member, "Member123!").status()).as(member + " login").isEqualTo(200);
+            }
         } finally {
             db.execute("DROP DATABASE IF EXISTS seed_check WITH (FORCE)");
         }
+    }
+
+    private static Response devLogin(AppInstance dev, String username, String password) {
+        return dev.api().anonymous().post("/api/auth/login", ApiClient.json("username", username, "password", password));
     }
 
     private static long count(Statement st, String sql) throws SQLException {

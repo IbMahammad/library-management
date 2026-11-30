@@ -19,7 +19,8 @@ docker compose down -v            # reset: remove containers AND the database vo
 ```
 
 Compose runs the app with the **dev profile**, which loads the seed data. Both ports are published on `127.0.0.1`
-only. If port 8080 or 5432 is taken, change `DB_HOST_PORT` in `.env` or stop the other program.
+only. If port 5432 is taken, change `DB_HOST_PORT` in `.env`. If port 8080 is taken, stop the other program or change
+the app port mapping in `compose.yaml` (and `baseUrl` in the Postman environment).
 
 - Swagger UI: <http://localhost:8080/swagger-ui.html>. Call `POST /api/auth/login`, copy `accessToken`, click
   **Authorize**, paste it.
@@ -61,8 +62,10 @@ Send `Authorization: Bearer <accessToken>` with every other request. Tokens are 
 - No or invalid/expired token → **401** `UNAUTHORIZED`; wrong role or someone else's data → **403** `FORBIDDEN`.
 - Login: wrong username and wrong password give the same 401 and cost one BCrypt check each (a dummy hash is used for
   unknown users). A password longer than 72 bytes (BCrypt's limit) is also a plain 401. After **5 failed logins for
-  one IP + username within 15 minutes** → **429** `TOO_MANY_ATTEMPTS` (in memory, per instance). Failed logins are
-  logged with the client IP only. Passwords are stored as BCrypt (strength 12).
+  one IP + username within 15 minutes** → **429** `TOO_MANY_ATTEMPTS` (in memory, per instance). An attempt is
+  counted before the password check, so many parallel requests cannot get past the limit. Failed logins are
+  logged with the client IP only. Login does not hold a database connection during the BCrypt check. Passwords are
+  stored as BCrypt (strength 12).
 - CSRF protection is off because the API uses bearer tokens, not cookies.
 - Accounts live in `app_user`; there is no API to create them (seed data or SQL).
 

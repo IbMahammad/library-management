@@ -8,6 +8,7 @@ import az.library.management.security.CurrentUser;
 import az.library.management.service.MemberService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -42,6 +43,7 @@ public class MemberController {
     private final MemberService memberService;
 
     @Operation(summary = "Register a member")
+    @ApiResponse(responseCode = "201", description = "Created")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<MemberResponse> create(@Valid @RequestBody MemberCreateRequest request) {
         MemberResponse created = memberService.create(request);

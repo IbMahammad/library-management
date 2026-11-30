@@ -17,7 +17,6 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -55,15 +54,19 @@ public class AuthService {
         this.dummyHash = passwordEncoder.encode("dummy-password-for-unknown-users");
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Not @Transactional on purpose: a transaction would keep a database connection busy during the slow BCrypt
+     * check, so a few parallel logins could take the whole connection pool. The one SELECT runs on its own.
+     */
     public LoginResponse login(LoginRequest request, String clientIp) {
         String username = request.username().strip().toLowerCase(Locale.ROOT);
-        if (limiter.isBlocked(clientIp, username)) {
+        // Counted before the password check; a successful login clears the count again.
+        if (!limiter.tryAttempt(clientIp, username)) {
             throw new ApiException(ErrorCode.TOO_MANY_ATTEMPTS);
         }
         // BCrypt reads at most 72 bytes and throws for longer input; such a password can never be right.
         if (request.password().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-            throw failedLogin(clientIp, username);
+            throw failedLogin(clientIp);
         }
         Optional<AppUserEntity> user = userRepository.findByUsername(username);
         // Always run exactly one BCrypt comparison, whether or not the user exists.
@@ -73,18 +76,17 @@ public class AuthService {
         }
         boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
         if (user.isEmpty() || !passwordMatches || !user.get().isEnabled()) {
-            throw failedLogin(clientIp, username);
+            throw failedLogin(clientIp);
         }
         limiter.recordSuccess(clientIp, username);
         return new LoginResponse(issueToken(user.get()), "Bearer", properties.jwtTtl().toSeconds());
     }
 
     /**
-     * Counts the failure for the limiter and builds the 401. Only the IP is logged: the username is text typed by the
-     * client and could forge extra log lines (log injection).
+     * Logs the failure and builds the 401 (the limiter already counted the attempt). Only the IP is logged: the
+     * username is text typed by the client and could forge extra log lines (log injection).
      */
-    private ApiException failedLogin(String clientIp, String username) {
-        limiter.recordFailure(clientIp, username);
+    private ApiException failedLogin(String clientIp) {
         log.info("Failed login from {}", clientIp);
         return new ApiException(ErrorCode.UNAUTHORIZED);
     }

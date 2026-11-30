@@ -26,9 +26,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Catalogue administration: create, search, edit, archive and delete books. Every change loads the book with
- * {@code findByIdForUpdate} (the same lock lending takes). Hibernate writes every column of a changed entity, so
- * without the lock an edit could write back an old stock value over a concurrent borrow.
+ * Catalogue administration: create, search, edit, archive and delete books. Edit, archive and reactivate load the book
+ * with {@code findByIdForUpdate} (the same lock lending takes). Hibernate writes every column of a changed entity, so
+ * without the lock an edit could write back an old stock value over a concurrent borrow. Delete needs no lock: the
+ * foreign keys stop it if a loan or stock adjustment appears at the same moment.
  *
  * <p>A duplicate ISBN is rejected by the unique constraint {@code uq_book_isbn}; GlobalExceptionHandler maps it to
  * 409 BOOK_ISBN_ALREADY_EXISTS. That also covers two requests racing for the same ISBN.

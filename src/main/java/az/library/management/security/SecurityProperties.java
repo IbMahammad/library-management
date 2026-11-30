@@ -12,8 +12,9 @@ import java.time.Duration;
  *
  * @param jwtSecret          HMAC key for signing tokens (env JWT_SECRET), at least 32 bytes
  * @param jwtTtl             how long a token is valid (default 1 hour)
- * @param maxLoginFailures   failed logins per IP and username before 429 (default 5)
- * @param loginFailureWindow how long failed logins are remembered (default 15 minutes)
+ * @param maxLoginFailures   login attempts per IP and username before 429 (default 5); a successful login resets
+ *                           the count, so in practice these are the failed attempts
+ * @param loginFailureWindow how long the attempts are remembered (default 15 minutes)
  */
 @ConfigurationProperties(prefix = "library.security")
 public record SecurityProperties(

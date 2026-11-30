@@ -117,6 +117,19 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(db.bookState(second).isbn()).isEqualTo(ISBN_A);
     }
 
+    /** BookService.create has no pre-check: the unique constraint uq_book_isbn alone must give the 409. */
+    @Test
+    void duplicateIsbnOnCreateIs409AndNoSecondBookIsStored() {
+        long author = db.authorNamed("A");
+        db.book("First", "A", ISBN_A, 1, 1, false);
+
+        Response duplicate = api.post("/api/books",
+                json("title", "Second", "authorIds", List.of(author), "isbn", ISBN_A, "totalCopies", 1));
+
+        assertError(duplicate, 409, "BOOK_ISBN_ALREADY_EXISTS", ISBN_CONFLICT_AZ);
+        assertThat(db.countRows("book")).isOne();
+    }
+
     @Test
     void duplicateIsbnOnEditIs409ButKeepingTheOwnIsbnIsAllowed() {
         long first = db.book("First", "A", ISBN_A, 1, 1, false);

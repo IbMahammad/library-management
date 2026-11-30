@@ -46,7 +46,8 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                // Defaults: X-Content-Type-Options nosniff, Cache-Control no-store, and X-Frame-Options DENY.
+                // Spring's defaults already send X-Content-Type-Options nosniff, Cache-Control no-store and
+                // X-Frame-Options DENY; DENY is repeated here so the rule is visible in this file.
                 .headers(headers -> headers.frameOptions(frame -> frame.deny()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()

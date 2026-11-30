@@ -16,12 +16,13 @@ public record LoanResponse(
         Long memberId,
         @Schema(description = "ACTIVE until returned", example = "ACTIVE", requiredMode = Schema.RequiredMode.REQUIRED)
         LoanStatus status,
-        @Schema(description = "Date in Asia/Baku", example = "2026-11-16",
+        @Schema(description = "Date in the business time zone (LIBRARY_BUSINESS_ZONE)", example = "2026-11-16",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDate borrowDate,
-        @Schema(description = "borrowDate + 14 days", example = "2026-11-30", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "borrowDate + library.loan-period-days", example = "2026-11-30",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDate dueDate,
-        @Schema(description = "Date in Asia/Baku; null while ACTIVE",
+        @Schema(description = "Date in the business time zone; null while ACTIVE",
                 example = "2026-11-20", nullable = true)
         LocalDate returnDate,
         @Schema(description = "ACTIVE and today is after dueDate", example = "false",

@@ -15,8 +15,8 @@ import java.util.Optional;
 public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
 
     /**
-     * Loads the member and locks the row until the transaction ends (SELECT ... FOR UPDATE). Borrows of the same
-     * member therefore run one after another.
+     * Loads the member and locks the row until the transaction ends (on PostgreSQL: SELECT ... FOR NO KEY UPDATE).
+     * Borrows of the same member therefore run one after another.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from MemberEntity m where m.id = :id")

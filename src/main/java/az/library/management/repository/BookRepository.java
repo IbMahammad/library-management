@@ -15,8 +15,8 @@ import java.util.Optional;
 public interface BookRepository extends JpaRepository<BookEntity, Long> {
 
     /**
-     * Loads the book and locks its row until the transaction ends (SELECT ... FOR UPDATE). Another transaction that
-     * wants to change the same book waits, then reads the new values.
+     * Loads the book and locks its row until the transaction ends (on PostgreSQL: SELECT ... FOR NO KEY UPDATE).
+     * Another transaction that wants to change the same book waits, then reads the new values.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from BookEntity b where b.id = :id")
