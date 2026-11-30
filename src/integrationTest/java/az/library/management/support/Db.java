@@ -39,7 +39,7 @@ public final class Db {
 
     /** Every application table (TRUNCATE of several tables at once handles the foreign keys between them). */
     public void truncateAll() {
-        execute("TRUNCATE app_user, book_stock_adjustment, loan, member, book RESTART IDENTITY");
+        execute("TRUNCATE app_user, book_stock_adjustment, loan, book_author, author, member, book RESTART IDENTITY");
     }
 
     // ------------------------------------------------------------------------------------------ fixtures
@@ -50,19 +50,45 @@ public final class Db {
     }
 
     public long book(String title, int totalCopies, int availableCopies) {
-        return queryLong("INSERT INTO book (title, author, total_copies, available_copies) VALUES (?, 'Fixture Author', ?, ?) "
-                + "RETURNING id", title, totalCopies, availableCopies);
+        return book(title, "Fixture Author", null, totalCopies, availableCopies, false);
     }
 
-    /** Book with every column chosen by the test ({@code isbn} may be null). */
-    public long book(String title, String author, String isbn, int totalCopies, int availableCopies, boolean archived) {
-        return queryLong("INSERT INTO book (title, author, isbn, total_copies, available_copies, archived) "
-                + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id", title, author, isbn, totalCopies, availableCopies, archived);
+    /**
+     * Book with every column chosen by the test ({@code isbn} may be null), linked to the author named
+     * {@code authorName} (created on first use).
+     */
+    public long book(String title, String authorName, String isbn, int totalCopies, int availableCopies, boolean archived) {
+        long bookId = queryLong("INSERT INTO book (title, isbn, total_copies, available_copies, archived) "
+                + "VALUES (?, ?, ?, ?, ?) RETURNING id", title, isbn, totalCopies, availableCopies, archived);
+        linkAuthor(bookId, authorNamed(authorName));
+        return bookId;
+    }
+
+    /** A new author row. */
+    public long author(String fullName) {
+        return queryLong("INSERT INTO author (full_name) VALUES (?) RETURNING id", fullName);
+    }
+
+    /** The author with this name (compared like the unique index: lower(full_name)), created when missing. */
+    public long authorNamed(String fullName) {
+        return queryLong("""
+                WITH inserted AS (
+                    INSERT INTO author (full_name) VALUES (?) ON CONFLICT ((lower(full_name))) DO NOTHING RETURNING id)
+                SELECT id FROM inserted
+                UNION ALL
+                SELECT id FROM author WHERE lower(full_name) = lower(?)
+                LIMIT 1
+                """, fullName, fullName);
+    }
+
+    public void linkAuthor(long bookId, long authorId) {
+        queryLong("INSERT INTO book_author (book_id, author_id) VALUES (?, ?) RETURNING book_id", bookId, authorId);
     }
 
     /** Archived book with {@code totalCopies} copies, all on the shelf. */
     public long archivedBook(int totalCopies) {
-        return book("Archived fixture book " + SEQ.incrementAndGet(), "Fixture Author", null, totalCopies, totalCopies, true);
+        return book("Archived fixture book " + SEQ.incrementAndGet(), "Fixture Author", null, totalCopies, totalCopies,
+                true);
     }
 
     public long member() {
@@ -177,8 +203,8 @@ public final class Db {
                           LocalDate borrowDate, LocalDate returnDate) {
     }
 
-    /** Every column the API can change (stock, metadata, archived flag). */
-    public record BookState(long id, String title, String author, String isbn, int totalCopies, int availableCopies,
+    /** Every column the API can change (stock, metadata, archived flag); {@code authors}: names joined by ", ", by id. */
+    public record BookState(long id, String title, String authors, String isbn, int totalCopies, int availableCopies,
                             boolean archived) {
     }
 
@@ -192,8 +218,14 @@ public final class Db {
     /** Null when the book does not exist. */
     public BookState bookState(long id) {
         try (Connection c = connection();
-             PreparedStatement ps = c.prepareStatement("SELECT id, title, author, isbn, total_copies, available_copies, "
-                     + "archived FROM book WHERE id = ?")) {
+             PreparedStatement ps = c.prepareStatement("""
+                     SELECT b.id, b.title,
+                            (SELECT string_agg(a.full_name, ', ' ORDER BY a.id)
+                             FROM book_author ba JOIN author a ON a.id = ba.author_id
+                             WHERE ba.book_id = b.id),
+                            b.isbn, b.total_copies, b.available_copies, b.archived
+                     FROM book b WHERE b.id = ?
+                     """)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -310,7 +342,8 @@ public final class Db {
      *   <li>every book: 0 &lt;= available_copies &lt;= total_copies;</li>
      *   <li>the stock-adjustment history is a consistent chain: each entry's total_copies_after is the previous
      *       entry's plus/minus its copies, the newest entry's total_copies_after equals the book's total_copies (only
-     *       adjustments change the total), and every entry has 0 &lt;= available after &lt;= total after.</li>
+     *       adjustments change the total), and every entry has 0 &lt;= available after &lt;= total after;</li>
+     *   <li>every book has at least one author (the database cannot enforce this; BookEntity.replaceAuthors does).</li>
      * </ol>
      */
     public void assertInvariants() {
@@ -355,6 +388,11 @@ public final class Db {
                 FROM book_stock_adjustment
                 WHERE NOT (0 <= available_copies_after AND available_copies_after <= total_copies_after)
                 """)).as("0 <= available after <= total after").isEmpty();
+        assertThat(queryStrings("""
+                SELECT 'book ' || b.id || ' has no author'
+                FROM book b
+                WHERE NOT EXISTS (SELECT 1 FROM book_author ba WHERE ba.book_id = b.id)
+                """)).as("every book has at least one author").isEmpty();
     }
 
     // ------------------------------------------------------------------------------------------ low level

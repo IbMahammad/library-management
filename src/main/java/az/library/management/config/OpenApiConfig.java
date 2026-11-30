@@ -36,7 +36,7 @@ public class OpenApiConfig {
         ModelConverters.getInstance(true).readAll(new AnnotatedType(ErrorResponse.class)).forEach(components::addSchemas);
         return new OpenAPI()
                 .info(new Info().title("Library Management API").version("1.0.0")
-                        .description("Books, members and loans; log in, click Authorize and paste the token."))
+                        .description("Books, authors, members and loans; log in, click Authorize and paste the token."))
                 .components(components)
                 // Every operation needs the token unless it declares an empty @SecurityRequirements (login).
                 .addSecurityItem(new SecurityRequirement().addList(BEARER));

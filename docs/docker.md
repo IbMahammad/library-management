@@ -115,15 +115,15 @@ API documentation (open in a browser):
 Start-Process http://localhost:8080/swagger-ui.html
 ```
 
-In Swagger UI, call `POST /api/v1/auth/login` with `{"username":"librarian","password":"Librarian123!"}`, copy the
+In Swagger UI, call `POST /api/auth/login` with `{"username":"librarian","password":"Librarian123!"}`, copy the
 `accessToken`, click **Authorize** and paste it. Every other endpoint needs that token.
 
 From PowerShell:
 
 ```powershell
-$login = Invoke-RestMethod -Method Post http://localhost:8080/api/v1/auth/login -ContentType application/json `
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/auth/login -ContentType application/json `
   -Body '{"username":"librarian","password":"Librarian123!"}'
-Invoke-RestMethod http://localhost:8080/api/v1/books -Headers @{ Authorization = "Bearer $($login.accessToken)" }
+Invoke-RestMethod http://localhost:8080/api/books -Headers @{ Authorization = "Bearer $($login.accessToken)" }
 ```
 
 Inspect the database with a client (DBeaver, IntelliJ Database tool): host `127.0.0.1`, port `5432`

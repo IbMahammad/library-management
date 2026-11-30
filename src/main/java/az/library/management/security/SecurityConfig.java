@@ -54,16 +54,18 @@ public class SecurityConfig {
                 // Defaults: X-Content-Type-Options nosniff, Cache-Control no-store, and X-Frame-Options DENY.
                 .headers(headers -> headers.frameOptions(frame -> frame.deny()))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health/**",
                                 "/error").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/members/me").hasRole(MEMBER)
-                        .requestMatchers("/api/v1/members/**").hasRole(LIBRARIAN)
-                        .requestMatchers(HttpMethod.GET, "/api/v1/books/*/stock-adjustments").hasRole(LIBRARIAN)
-                        .requestMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/books/*").hasAnyRole(LIBRARIAN, MEMBER)
-                        .requestMatchers("/api/v1/books/**").hasRole(LIBRARIAN)
+                        .requestMatchers(HttpMethod.GET, "/api/members/me").hasRole(MEMBER)
+                        .requestMatchers("/api/members/**").hasRole(LIBRARIAN)
+                        .requestMatchers(HttpMethod.GET, "/api/books/*/stock-adjustments").hasRole(LIBRARIAN)
+                        .requestMatchers(HttpMethod.GET, "/api/books", "/api/books/*").hasAnyRole(LIBRARIAN, MEMBER)
+                        .requestMatchers("/api/books/**").hasRole(LIBRARIAN)
+                        .requestMatchers(HttpMethod.GET, "/api/authors", "/api/authors/*").hasAnyRole(LIBRARIAN, MEMBER)
+                        .requestMatchers("/api/authors/**").hasRole(LIBRARIAN)
                         // Loans: both roles; the service restricts a member to their own loans.
-                        .requestMatchers("/api/v1/loans/**").hasAnyRole(LIBRARIAN, MEMBER)
+                        .requestMatchers("/api/loans/**").hasAnyRole(LIBRARIAN, MEMBER)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(roleClaimConverter()))

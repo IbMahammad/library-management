@@ -1,5 +1,5 @@
 # Liquibase owns the schema; Hibernate only validates it (ddl-auto=validate).
-# Files run in this order (loan references book and member). Once a changeset has run on a shared database, never
+# Files run in this order (loan references book and member; book_author references book and author). Once a changeset has run on a shared database, never
 # edit it: add a new changeset instead.
 databaseChangeLog:
   - include: { file: changes/001-book.yaml, relativeToChangelogFile: true }
@@ -8,5 +8,6 @@ databaseChangeLog:
   - include: { file: changes/004-loan.yaml, relativeToChangelogFile: true }
   - include: { file: changes/005-stock-adjustment.yaml, relativeToChangelogFile: true }
   - include: { file: changes/006-indexes.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/007-author.yaml, relativeToChangelogFile: true }
   # Runs only with the "dev" Liquibase context (set in application-dev.yaml).
   - include: { file: changes/100-seed-data.yaml, relativeToChangelogFile: true }

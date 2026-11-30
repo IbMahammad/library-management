@@ -3,9 +3,9 @@ package az.library.management.controller;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
 import az.library.management.model.enums.StockAdjustmentType;
-import az.library.management.model.request.StockAdjustmentRequestV1;
+import az.library.management.model.request.StockAdjustmentRequest;
 import az.library.management.model.response.PageResponse;
-import az.library.management.model.response.StockAdjustmentResponseV1;
+import az.library.management.model.response.StockAdjustmentResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -33,12 +33,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Web-slice test for POST/GET /api/v1/books/{id}/stock-adjustments; services are mocked. */
-class StockAdjustmentControllerV1Test extends WebSliceTestBase {
+/** Web-slice test for POST/GET /api/books/{id}/stock-adjustments; services are mocked. */
+class StockAdjustmentControllerTest extends WebSliceTestBase {
 
-    private static final String URL = "/api/v1/books/1/stock-adjustments";
+    private static final String URL = "/api/books/1/stock-adjustments";
     private static final String BS = "\\";
-    private static final StockAdjustmentResponseV1 WITHDRAWN = new StockAdjustmentResponseV1(7L, 1L,
+    private static final StockAdjustmentResponse WITHDRAWN = new StockAdjustmentResponse(7L, 1L,
             StockAdjustmentType.WITHDRAW, 2, "Cildi zədələnib", 3, 1, Instant.parse("2026-11-22T08:30:00Z"));
 
     private static String body(String type, Object copies, String reason) {
@@ -64,7 +64,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.availableCopiesAfter").value(1))
                 .andExpect(jsonPath("$.createdAt").value("2026-11-22T08:30:00Z"));
 
-        verify(stockService).adjust(1L, new StockAdjustmentRequestV1(StockAdjustmentType.WITHDRAW, 2, "Cildi zədələnib"));
+        verify(stockService).adjust(1L, new StockAdjustmentRequest(StockAdjustmentType.WITHDRAW, 2, "Cildi zədələnib"));
     }
 
     @ParameterizedTest
@@ -75,7 +75,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("ADD", copies, "Yeni nüsxələr")))
                 .andExpect(status().isCreated());
 
-        verify(stockService).adjust(1L, new StockAdjustmentRequestV1(StockAdjustmentType.ADD, copies, "Yeni nüsxələr"));
+        verify(stockService).adjust(1L, new StockAdjustmentRequest(StockAdjustmentType.ADD, copies, "Yeni nüsxələr"));
     }
 
     @Test
@@ -229,7 +229,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "abc"})
     void adjustWithInvalidBookIdIsInvalidParameter(String id) throws Exception {
-        mvc.perform(post("/api/v1/books/" + id + "/stock-adjustments").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/books/" + id + "/stock-adjustments").contentType(MediaType.APPLICATION_JSON)
                         .content(body("ADD", 1, "r")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
@@ -293,7 +293,7 @@ class StockAdjustmentControllerV1Test extends WebSliceTestBase {
 
     @Test
     void historyWithInvalidBookIdIsInvalidParameter() throws Exception {
-        mvc.perform(get("/api/v1/books/0/stock-adjustments"))
+        mvc.perform(get("/api/books/0/stock-adjustments"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));

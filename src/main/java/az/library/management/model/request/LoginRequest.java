@@ -4,9 +4,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-/** Request body for {@code POST /api/v1/auth/login}. */
+/** Request body for {@code POST /api/auth/login}. */
 @Schema(name = "LoginRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-public record LoginRequestV1(
+public record LoginRequest(
         @Schema(description = "Case-insensitive", example = "librarian", maxLength = 50,
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "{validation.notBlank}")
@@ -22,6 +22,6 @@ public record LoginRequestV1(
     /** Never print the password (e.g. in logs or exception messages). */
     @Override
     public String toString() {
-        return "LoginRequestV1[username=" + username + ", password=***]";
+        return "LoginRequest[username=" + username + ", password=***]";
     }
 }

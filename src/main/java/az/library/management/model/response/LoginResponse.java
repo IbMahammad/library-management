@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /** A successful login: send {@code Authorization: Bearer <accessToken>} with every further request. */
 @Schema(name = "LoginResponse")
-public record LoginResponseV1(
+public record LoginResponse(
         @Schema(description = "Signed JWT (HS256)", requiredMode = Schema.RequiredMode.REQUIRED)
         String accessToken,
         @Schema(example = "Bearer", requiredMode = Schema.RequiredMode.REQUIRED)

@@ -4,8 +4,8 @@ import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.entity.AppUserEntity;
 import az.library.management.model.enums.UserRole;
-import az.library.management.model.request.LoginRequestV1;
-import az.library.management.model.response.LoginResponseV1;
+import az.library.management.model.request.LoginRequest;
+import az.library.management.model.response.LoginResponse;
 import az.library.management.repository.AppUserRepository;
 import az.library.management.security.LoginAttemptLimiter;
 import az.library.management.security.SecurityConfig;
@@ -64,7 +64,7 @@ class AuthServiceTest {
         AppUserEntity aysel = user("aysel", UserRole.MEMBER, 7L, true);
         when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
 
-        LoginResponseV1 response = service.login(new LoginRequestV1(" AYSEL ", "Secret123!"), "1.2.3.4");
+        LoginResponse response = service.login(new LoginRequest(" AYSEL ", "Secret123!"), "1.2.3.4");
 
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(3600);
@@ -81,8 +81,8 @@ class AuthServiceTest {
         when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
         when(repository.findByUsername("off")).thenReturn(Optional.of(disabled));
 
-        for (LoginRequestV1 request : List.of(new LoginRequestV1("aysel", "wrong"),
-                new LoginRequestV1("nobody", "Secret123!"), new LoginRequestV1("off", "Secret123!"))) {
+        for (LoginRequest request : List.of(new LoginRequest("aysel", "wrong"),
+                new LoginRequest("nobody", "Secret123!"), new LoginRequest("off", "Secret123!"))) {
             assertThatThrownBy(() -> service.login(request, "1.2.3.4"))
                     .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED);
@@ -96,12 +96,12 @@ class AuthServiceTest {
         AppUserEntity aysel = user("aysel", UserRole.MEMBER, 7L, true);
         when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
         for (int i = 0; i < 5; i++) {
-            assertThatThrownBy(() -> service.login(new LoginRequestV1("aysel", "wrong"), "1.2.3.4"));
+            assertThatThrownBy(() -> service.login(new LoginRequest("aysel", "wrong"), "1.2.3.4"));
         }
 
-        assertThatThrownBy(() -> service.login(new LoginRequestV1("aysel", "Secret123!"), "1.2.3.4"))
+        assertThatThrownBy(() -> service.login(new LoginRequest("aysel", "Secret123!"), "1.2.3.4"))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS);
-        assertThat(service.login(new LoginRequestV1("aysel", "Secret123!"), "5.6.7.8").accessToken()).isNotBlank();
+        assertThat(service.login(new LoginRequest("aysel", "Secret123!"), "5.6.7.8").accessToken()).isNotBlank();
     }
 
     @Test
@@ -114,6 +114,6 @@ class AuthServiceTest {
 
     @Test
     void passwordIsNeverPrinted() {
-        assertThat(new LoginRequestV1("aysel", "Secret123!").toString()).doesNotContain("Secret123!");
+        assertThat(new LoginRequest("aysel", "Secret123!").toString()).doesNotContain("Secret123!");
     }
 }

@@ -1,11 +1,11 @@
 package az.library.management.service;
 
-import az.library.management.model.request.MemberCreateRequestV1;
+import az.library.management.model.request.MemberCreateRequest;
 import az.library.management.model.entity.MemberEntity;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
-import az.library.management.model.request.MemberUpdateRequestV1;
-import az.library.management.model.response.MemberResponseV1;
+import az.library.management.model.request.MemberUpdateRequest;
+import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
@@ -59,7 +59,7 @@ class MemberServiceTest {
     void emailIsNormalisedToLowerCaseBeforeTheDuplicateCheckAndInsert() {
         when(repository.saveAndFlush(any(MemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MemberResponseV1 response = service.create(new MemberCreateRequestV1("  Aysel Məmmədova ", "Aysel@Example.AZ"));
+        MemberResponse response = service.create(new MemberCreateRequest("  Aysel Məmmədova ", "Aysel@Example.AZ"));
 
         ArgumentCaptor<MemberEntity> saved = ArgumentCaptor.forClass(MemberEntity.class);
         verify(repository).saveAndFlush(saved.capture());
@@ -79,7 +79,7 @@ class MemberServiceTest {
             when(repository.findById(ID)).thenReturn(Optional.of(stored));
             when(repository.saveAndFlush(stored)).thenReturn(stored);
 
-            MemberResponseV1 response = service.update(ID, new MemberUpdateRequestV1(" New Name ", "New@Example.AZ"));
+            MemberResponse response = service.update(ID, new MemberUpdateRequest(" New Name ", "New@Example.AZ"));
 
             InOrder order = inOrder(repository);
             order.verify(repository).lockById(ID);
@@ -97,7 +97,7 @@ class MemberServiceTest {
             when(repository.findById(ID)).thenReturn(Optional.of(inactive));
             when(repository.saveAndFlush(inactive)).thenReturn(inactive);
 
-            MemberResponseV1 response = service.update(ID, new MemberUpdateRequestV1("A", "a@b.az"));
+            MemberResponse response = service.update(ID, new MemberUpdateRequest("A", "a@b.az"));
 
             verify(inactive).changeDetails("A", "a@b.az");
             verify(repository, never()).setActive(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
@@ -108,7 +108,7 @@ class MemberServiceTest {
         void unknownMemberIs404WithoutAnyFurtherQuery() {
             when(repository.lockById(ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.update(ID, new MemberUpdateRequestV1("A", "a@b.az")))
+            assertThatThrownBy(() -> service.update(ID, new MemberUpdateRequest("A", "a@b.az")))
                     .extracting(MemberServiceTest::codeOf)
                     .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
             verify(repository, never()).saveAndFlush(any());
@@ -131,7 +131,7 @@ class MemberServiceTest {
             when(repository.setActive(ID, false)).thenReturn(1);
             when(repository.findById(ID)).thenReturn(Optional.of(member));
 
-            MemberResponseV1 response = service.deactivate(ID);
+            MemberResponse response = service.deactivate(ID);
 
             InOrder order = inOrder(repository);
             order.verify(repository).setActive(ID, false);
@@ -240,10 +240,10 @@ class MemberServiceTest {
             MemberEntity member = new MemberEntity("Aysel", "aysel_1@example.az", NOW);
             when(repository.searchByText(any(), any(), any())).thenReturn(new PageImpl<>(List.of(member), pageable, 6));
 
-            PageResponse<MemberResponseV1> page = service.search(" AYSEL_1% ", true, pageable);
+            PageResponse<MemberResponse> page = service.search(" AYSEL_1% ", true, pageable);
 
             verify(repository).searchByText("%aysel\\_1\\%%", true, pageable);
-            assertThat(page.content()).extracting(MemberResponseV1::email).containsExactly("aysel_1@example.az");
+            assertThat(page.content()).extracting(MemberResponse::email).containsExactly("aysel_1@example.az");
             assertThat(page.totalPages()).isEqualTo(2);
         }
 

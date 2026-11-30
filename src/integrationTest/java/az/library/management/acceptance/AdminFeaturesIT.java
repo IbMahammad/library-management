@@ -39,16 +39,19 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void editingBookMetadataKeepsStockAndTheArchivedFlag() {
         long book = db.book("Old title", "Old author", ISBN_A, 5, 5, true);
+        long newAuthor = db.author("New author");
         db.activeLoan(book, db.member());
         db.activeLoan(book, db.member());
 
-        Response response = api.updateBook(book, "  New title  ", " New author ", ISBN_B);
+        Response response = api.updateBook(book, "  New title  ", List.of(newAuthor), ISBN_B);
 
         assertThat(response.status()).as("%s", response).isEqualTo(200);
         JsonNode body = response.json();
         assertThat(body.path("id").asLong()).isEqualTo(book);
         assertThat(body.path("title").asString()).isEqualTo("New title");
-        assertThat(body.path("author").asString()).isEqualTo("New author");
+        assertThat(body.path("authors")).hasSize(1);
+        assertThat(body.path("authors").get(0).path("id").asLong()).isEqualTo(newAuthor);
+        assertThat(body.path("authors").get(0).path("fullName").asString()).isEqualTo("New author");
         assertThat(body.path("isbn").asString()).isEqualTo(ISBN_B);
         assertThat(body.path("totalCopies").asInt()).isEqualTo(5);
         assertThat(body.path("availableCopies").asInt()).isEqualTo(3);
@@ -60,10 +63,11 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @ValueSource(strings = {"\"availableCopies\":9", "\"totalCopies\":9", "\"archived\":false", "\"id\":99"})
     void serverOwnedFieldsInABookEditAre400AndChangeNothing(String extra) {
         long book = db.book("Title", "Author", ISBN_A, 2, 2, true);
+        long otherAuthor = db.author("Changed");
         BookState before = db.bookState(book);
 
-        Response response = api.put("/api/v1/books/" + book,
-                "{\"title\":\"Changed\",\"author\":\"Changed\",\"isbn\":\"" + ISBN_B + "\"," + extra + "}");
+        Response response = api.put("/api/books/" + book, "{\"title\":\"Changed\",\"authorIds\":[" + otherAuthor
+                + "],\"isbn\":\"" + ISBN_B + "\"," + extra + "}");
 
         assertProblem(response, 400, "MALFORMED_REQUEST", MALFORMED_AZ);
         assertThat(response.fieldError(extra.substring(1, extra.indexOf('"', 1)))).isEqualTo(UNKNOWN_FIELD_AZ);
@@ -73,15 +77,20 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void invalidBookEditsAre400AndChangeNothing() {
         long book = db.book("Title", "Author", ISBN_A, 2, 2, false);
+        List<Long> author = List.of(db.authorNamed("Author"));
         BookState before = db.bookState(book);
 
-        Response blank = api.updateBook(book, " ", "Author", null);
+        Response blank = api.updateBook(book, " ", author, null);
         assertProblem(blank, 400, "VALIDATION_FAILED", VALIDATION_FAILED_AZ);
         assertThat(blank.fieldError("title")).isEqualTo("Boş ola bilməz");
-        Response badIsbn = api.updateBook(book, "Title", "Author", "12-AB");
+        Response badIsbn = api.updateBook(book, "Title", author, "12-AB");
         assertProblem(badIsbn, 400, "VALIDATION_FAILED", VALIDATION_FAILED_AZ);
         assertThat(badIsbn.fieldError("isbn")).isNotNull();
-        assertProblem(api.updateBook(999_999, "Title", "Author", null), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
+        Response noAuthors = api.updateBook(book, "Title", List.of(), null);
+        assertProblem(noAuthors, 400, "VALIDATION_FAILED", VALIDATION_FAILED_AZ);
+        assertThat(noAuthors.fieldError("authorIds")).isEqualTo("Ən azı 1, ən çox 10 element olmalıdır");
+        assertProblem(api.updateBook(book, "Title", List.of(999_999L), null), 404, "AUTHOR_NOT_FOUND", "Müəllif tapılmadı");
+        assertProblem(api.updateBook(999_999, "Title", author, null), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
 
         assertThat(db.bookState(book)).isEqualTo(before);
     }
@@ -90,17 +99,20 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     void omittedOrNullIsbnRemovesItAndFreesItForAnotherBook() {
         long first = db.book("First", "A", ISBN_A, 1, 1, false);
         long second = db.book("Second", "B", ISBN_B, 1, 1, false);
+        List<Long> authorA = List.of(db.authorNamed("A"));
+        List<Long> authorB = List.of(db.authorNamed("B"));
 
-        Response omitted = api.updateBook(first, "First", "A", null); // isbn not in the body
+        Response omitted = api.updateBook(first, "First", authorA, null); // isbn not in the body
         assertThat(omitted.status()).as("%s", omitted).isEqualTo(200);
         assertThat(omitted.json().path("isbn").isNull()).isTrue();
         assertThat(db.bookState(first).isbn()).isNull();
 
-        Response explicitNull = api.put("/api/v1/books/" + second, "{\"title\":\"Second\",\"author\":\"B\",\"isbn\":null}");
+        Response explicitNull = api.put("/api/books/" + second,
+                json("title", "Second", "authorIds", authorB, "isbn", null));
         assertThat(explicitNull.status()).as("%s", explicitNull).isEqualTo(200);
         assertThat(db.bookState(second).isbn()).isNull();
 
-        Response reuse = api.updateBook(second, "Second", "B", ISBN_A);
+        Response reuse = api.updateBook(second, "Second", authorB, ISBN_A);
         assertThat(reuse.status()).as("the removed ISBN is free again: %s", reuse).isEqualTo(200);
         assertThat(db.bookState(second).isbn()).isEqualTo(ISBN_A);
     }
@@ -109,13 +121,15 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     void duplicateIsbnOnEditIs409ButKeepingTheOwnIsbnIsAllowed() {
         long first = db.book("First", "A", ISBN_A, 1, 1, false);
         long second = db.book("Second", "B", ISBN_B, 1, 1, false);
+        List<Long> authorA = List.of(db.authorNamed("A"));
+        List<Long> authorB = List.of(db.authorNamed("B"));
         BookState secondBefore = db.bookState(second);
 
-        Response duplicate = api.updateBook(second, "Renamed", "B", ISBN_A);
+        Response duplicate = api.updateBook(second, "Renamed", authorB, ISBN_A);
         assertProblem(duplicate, 409, "BOOK_ISBN_ALREADY_EXISTS", ISBN_CONFLICT_AZ);
         assertThat(db.bookState(second)).as("nothing written").isEqualTo(secondBefore);
 
-        Response own = api.updateBook(first, "First edition", "A", ISBN_A);
+        Response own = api.updateBook(first, "First edition", authorA, ISBN_A);
         assertThat(own.status()).as("own row is excluded from the check: %s", own).isEqualTo(200);
         assertThat(db.bookState(first).title()).isEqualTo("First edition");
     }
@@ -137,7 +151,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(again.json().path("archived").asBoolean()).isTrue();
 
         assertProblem(api.borrow(book, borrower), 409, "BOOK_ARCHIVED", BOOK_ARCHIVED_AZ);
-        assertProblem(api.post("/api/v1/loans", json("bookId", book, "memberId", borrower), "en"),
+        assertProblem(api.post("/api/loans", json("bookId", book, "memberId", borrower), "en"),
                 409, "BOOK_ARCHIVED", BOOK_ARCHIVED_EN);
         assertThat(db.countActiveLoans(borrower)).isZero();
         assertThat(db.bookRow(book)).as("rejected borrow wrote nothing").isEqualTo(new BookRow(book, 2, 1));
@@ -211,7 +225,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         long member = db.member("Name", "name@example.az", true);
         MemberState before = db.memberState(member);
 
-        Response active = api.put("/api/v1/members/" + member,
+        Response active = api.put("/api/members/" + member,
                 "{\"fullName\":\"X\",\"email\":\"x@example.az\",\"active\":false}");
         assertProblem(active, 400, "MALFORMED_REQUEST", MALFORMED_AZ);
         assertThat(active.fieldError("active")).isEqualTo(UNKNOWN_FIELD_AZ);
@@ -251,7 +265,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(db.memberState(member).active()).isFalse();
 
         assertProblem(api.borrow(book, member), 409, "MEMBER_INACTIVE", MEMBER_INACTIVE_AZ);
-        assertProblem(api.post("/api/v1/loans", json("bookId", book, "memberId", member), "en"),
+        assertProblem(api.post("/api/loans", json("bookId", book, "memberId", member), "en"),
                 409, "MEMBER_INACTIVE", MEMBER_INACTIVE_EN);
         assertThat(db.bookRow(book)).isEqualTo(new BookRow(book, 3, 2));
 
@@ -325,7 +339,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(history.status()).as("%s", history).isEqualTo(200);
         assertThat(history.json().path("totalElements").asLong()).isEqualTo(2);
         assertThat(ids(history)).containsExactly(added.id(), withdrawn.id());
-        Response page2 = api.get("/api/v1/books/" + book + "/stock-adjustments?page=1&size=1");
+        Response page2 = api.get("/api/books/" + book + "/stock-adjustments?page=1&size=1");
         assertThat(ids(page2)).containsExactly(withdrawn.id());
         assertThat(page2.json().path("content").get(0).path("reason").asString()).isEqualTo("Damaged");
     }
@@ -372,7 +386,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
 
         assertProblem(api.adjustStock(book, "ADD", 2, "Donation"), 409, "TOTAL_COPIES_LIMIT_EXCEEDED",
                 TOTAL_COPIES_LIMIT_EXCEEDED_AZ);
-        assertProblem(api.post("/api/v1/books/" + book + "/stock-adjustments",
+        assertProblem(api.post("/api/books/" + book + "/stock-adjustments",
                         json("type", "ADD", "copies", 10_000, "reason", "Donation"), "en"),
                 409, "TOTAL_COPIES_LIMIT_EXCEEDED", TOTAL_COPIES_LIMIT_EXCEEDED_EN);
         assertThat(db.bookRow(book)).isEqualTo(new BookRow(book, 9_999, 9_999));
@@ -395,7 +409,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     void invalidStockAdjustmentsAre400AndChangeNothing(String body) {
         long book = db.book(2);
 
-        Response response = api.post("/api/v1/books/" + book + "/stock-adjustments", body);
+        Response response = api.post("/api/books/" + book + "/stock-adjustments", body);
 
         assertThat(response.status()).as("%s", response).isEqualTo(400);
         assertThat(response.code()).isIn("VALIDATION_FAILED", "MALFORMED_REQUEST");
@@ -417,15 +431,19 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
     @Test
     void bookWithoutHistoryIsDeleted() {
         long book = db.book("Typo", "A", ISBN_A, 2, 2, false);
+        long author = db.authorNamed("A");
 
         Response deleted = api.deleteBook(book);
 
         assertThat(deleted.status()).as("%s", deleted).isEqualTo(204);
         assertThat(deleted.body()).isEmpty();
         assertThat(db.bookState(book)).isNull();
+        // ON DELETE CASCADE removed the book's links; the author itself stays.
+        assertThat(db.queryLong("SELECT count(*) FROM book_author WHERE book_id = ?", book)).isZero();
+        assertThat(api.getAuthor(author).status()).isEqualTo(200);
         assertProblem(api.getBook(book), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
         assertProblem(api.deleteBook(book), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
-        assertThat(api.post("/api/v1/books", json("title", "Fixed", "author", "A", "isbn", ISBN_A, "totalCopies", 1))
+        assertThat(api.post("/api/books", json("title", "Fixed", "authorIds", List.of(author), "isbn", ISBN_A, "totalCopies", 1))
                 .status()).as("the ISBN is free again").isEqualTo(201);
     }
 
@@ -441,7 +459,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         db.returnedLoan(archivedWithHistory, db.member());
 
         assertProblem(api.deleteBook(withReturnedLoan), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_AZ);
-        assertProblem(api.delete("/api/v1/books/" + withActiveLoan, "en"), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_EN);
+        assertProblem(api.delete("/api/books/" + withActiveLoan, "en"), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_EN);
         assertProblem(api.deleteBook(withAdjustment), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_AZ);
         assertProblem(api.deleteBook(archivedWithHistory), 409, "BOOK_HAS_HISTORY", BOOK_HAS_HISTORY_AZ);
 
@@ -493,6 +511,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(searchBooks("q=nino")).containsExactly(nino, archived);
         assertThat(searchBooks("q=NINO")).as("case-insensitive").containsExactly(nino, archived);
         assertThat(searchBooks("q=" + enc("qurban"))).as("author").containsExactly(nino);
+        assertThat(searchBooks("q=" + enc("QURBAN səid"))).as("author, case-insensitive").containsExactly(nino);
         assertThat(searchBooks("q=9789952341234")).as("ISBN without hyphens").containsExactly(nino);
         assertThat(searchBooks("q=" + enc("97-89952-341"))).as("hyphens ignored on both sides").containsExactly(nino);
         assertThat(searchBooks("q=" + enc("50%"))).as("% is a literal").containsExactly(percent);
@@ -507,7 +526,7 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(searchBooks("q=" + enc("   "))).as("blank q is no filter").hasSize(6);
         assertThat(searchBooks("q=nothing-like-this")).isEmpty();
 
-        Response paged = api.get("/api/v1/books?archived=false&page=1&size=2");
+        Response paged = api.get("/api/books?archived=false&page=1&size=2");
         assertThat(paged.json().path("totalElements").asLong()).isEqualTo(5);
         assertThat(paged.json().path("totalPages").asInt()).isEqualTo(3);
         assertThat(ids(paged)).containsExactly(fiveHundred, underscore);
@@ -531,20 +550,20 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
 
     @Test
     void searchParametersAreValidated() {
-        assertThat(api.get("/api/v1/books?q=" + "x".repeat(101)).status()).isEqualTo(400);
-        assertThat(api.get("/api/v1/members?q=" + "x".repeat(101)).status()).isEqualTo(400);
-        assertThat(api.get("/api/v1/books?archived=maybe").status()).isEqualTo(400);
-        assertThat(api.get("/api/v1/members?active=maybe").status()).isEqualTo(400);
+        assertThat(api.get("/api/books?q=" + "x".repeat(101)).status()).isEqualTo(400);
+        assertThat(api.get("/api/members?q=" + "x".repeat(101)).status()).isEqualTo(400);
+        assertThat(api.get("/api/books?archived=maybe").status()).isEqualTo(400);
+        assertThat(api.get("/api/members?active=maybe").status()).isEqualTo(400);
     }
 
     // ============================================================================================ helpers
 
     private List<Long> searchBooks(String query) {
-        return ids(api.get("/api/v1/books?size=100" + (query.isEmpty() ? "" : "&" + query)));
+        return ids(api.get("/api/books?size=100" + (query.isEmpty() ? "" : "&" + query)));
     }
 
     private List<Long> searchMembers(String query) {
-        return ids(api.get("/api/v1/members?size=100" + (query.isEmpty() ? "" : "&" + query)));
+        return ids(api.get("/api/members?size=100" + (query.isEmpty() ? "" : "&" + query)));
     }
 
     private static List<Long> ids(Response page) {

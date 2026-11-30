@@ -125,7 +125,7 @@ public abstract class AbstractAcceptanceIT {
     }
 
     protected long createBookOverHttp(String title, int copies) {
-        Response response = api.createBook(title, copies);
+        Response response = api.createBook(title, copies, db.authorNamed("Test Author"));
         assertThat(response.status()).as("%s", response).isEqualTo(201);
         return response.id();
     }

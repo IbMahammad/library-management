@@ -7,7 +7,7 @@ import java.time.LocalDate;
 
 /** A loan as returned by the API. */
 @Schema(name = "Loan")
-public record LoanResponseV1(
+public record LoanResponse(
         @Schema(example = "10", requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
         @Schema(example = "1", requiredMode = Schema.RequiredMode.REQUIRED)

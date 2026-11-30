@@ -18,10 +18,10 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
 
     @Test
     void createdBookStartsWithAllCopiesAvailable() {
-        Response created = api.createBook("Əli və Nino", 3);
+        Response created = api.createBook("Əli və Nino", 3, db.author("Qurban Səid"));
 
         assertThat(created.status()).as("%s", created).isEqualTo(201);
-        assertThat(created.header("Location")).endsWith("/api/v1/books/" + created.id());
+        assertThat(created.header("Location")).endsWith("/api/books/" + created.id());
         assertThat(created.json().path("totalCopies").asInt()).isEqualTo(3);
         assertThat(created.json().path("availableCopies").asInt()).isEqualTo(3);
         assertThat(created.json().path("title").asString()).isEqualTo("Əli və Nino");
@@ -40,7 +40,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         Response borrowed = api.borrow(book, member);
 
         assertThat(borrowed.status()).as("%s", borrowed).isEqualTo(201);
-        assertThat(borrowed.header("Location")).endsWith("/api/v1/loans/" + borrowed.id());
+        assertThat(borrowed.header("Location")).endsWith("/api/loans/" + borrowed.id());
         assertThat(borrowed.json().path("status").asString()).isEqualTo("ACTIVE");
         assertThat(borrowed.json().path("bookId").asLong()).isEqualTo(book);
         assertThat(borrowed.json().path("memberId").asLong()).isEqualTo(member);
@@ -164,7 +164,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long loan = db.activeLoan(book, db.member());
         clock.setInstant(java.time.Instant.parse("2030-01-15T08:00:00Z"));
 
-        Response response = api.post("/api/v1/loans/" + loan + "/return", "{\"returnDate\":\"2000-01-01\"}");
+        Response response = api.post("/api/loans/" + loan + "/return", "{\"returnDate\":\"2000-01-01\"}");
 
         assertThat(response.status()).as("%s", response).isEqualTo(200);
         assertThat(response.json().path("returnDate").asString()).isEqualTo("2030-01-15");
@@ -196,14 +196,14 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long returned = db.returnedLoan(book, member);
         db.activeLoan(book, other);
 
-        Response all = api.get("/api/v1/loans?memberId=" + member);
+        Response all = api.get("/api/loans?memberId=" + member);
         assertThat(all.status()).isEqualTo(200);
         assertThat(ids(all)).containsExactly(active, returned);
         assertThat(all.json().path("totalElements").asLong()).isEqualTo(2);
 
-        assertThat(ids(api.get("/api/v1/loans?memberId=" + member + "&status=ACTIVE"))).containsExactly(active);
-        assertThat(ids(api.get("/api/v1/loans?memberId=" + member + "&status=RETURNED"))).containsExactly(returned);
-        assertThat(ids(api.get("/api/v1/loans?status=ACTIVE"))).hasSize(2);
+        assertThat(ids(api.get("/api/loans?memberId=" + member + "&status=ACTIVE"))).containsExactly(active);
+        assertThat(ids(api.get("/api/loans?memberId=" + member + "&status=RETURNED"))).containsExactly(returned);
+        assertThat(ids(api.get("/api/loans?status=ACTIVE"))).hasSize(2);
 
         Response loan = api.getLoan(returned);
         assertThat(loan.status()).isEqualTo(200);

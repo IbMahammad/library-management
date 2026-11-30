@@ -36,7 +36,9 @@ Folders: **Auth** → **Books** → **Members** → **Loans** → **Security neg
 | `elvin` | `Member123!` | MEMBER | 4 Elvin Quliyev |
 
 Member 3 (Leyla Həsənova) is inactive and has no login. Seeded books: 1 "Əli və Nino" (2 of 3 on the shelf),
-2 "Dəli Kür" (0 of 1), 3 "Ölüm hökmü" (4 of 5), 4 "Köhnə kataloq" (archived).
+2 "Dəli Kür" (0 of 1), 3 "Ölüm hökmü" (4 of 5), 4 "Köhnə kataloq" (archived). Seeded authors (the book requests
+send their ids in `authorIds`): 1 Qurban Səid, 2 Yusif Vəzir Çəmənzəminli (both on book 1), 3 İsmayıl Şıxlı,
+4 İlyas Əfəndiyev, 5 Naməlum Müəllif.
 
 ## Command line (newman)
 

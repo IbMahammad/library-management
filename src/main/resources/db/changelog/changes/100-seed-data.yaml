@@ -1,10 +1,12 @@
-# Development seed data: 4 rows per table. Runs ONLY with the "dev" Liquibase context (application-dev.yaml); the
-# default context in application.yaml never runs it.
+# Development seed data: 4 rows per table, except author and book_author (5 rows each, because one book has two
+# authors). Runs ONLY with the "dev" Liquibase context (application-dev.yaml); the default context in
+# application.yaml never runs it.
 #
 # What the rows are for (Postman and manual tests):
 #   books   1 "Əli və Nino"   3 copies, 2 on the shelf     4 "Köhnə kataloq"  archived      -> 409 BOOK_ARCHIVED
 #           2 "Dəli Kür"      1 copy,   0 on the shelf     -> 409 BOOK_UNAVAILABLE
 #           3 "Ölüm hökmü"    5 copies, 4 on the shelf
+#   authors one per book, and "Əli və Nino" has two (its authorship is disputed, so both names are commonly given)
 #   members aysel  active, no ACTIVE loan, one RETURNED loan (normal borrower)
 #           rashad active, 3 ACTIVE loans (one of them overdue)   -> 409 LOAN_LIMIT_REACHED
 #           leyla  inactive                                        -> 409 MEMBER_INACTIVE
@@ -16,6 +18,7 @@
 #
 # Stock is consistent: available_copies = total_copies - ACTIVE loans, and each book's latest stock adjustment
 # records its current total. Loan dates are relative to the day the seed runs, so one loan is always overdue.
+# Rows reference each other through subselects on natural keys (title, full_name, email), never hard-coded ids.
 databaseChangeLog:
   - changeSet:
       id: 100-seed-dev-data
@@ -26,7 +29,6 @@ databaseChangeLog:
             tableName: book
             columns:
               - column: { name: title, value: "Əli və Nino" }
-              - column: { name: author, value: "Qurban Səid" }
               - column: { name: isbn, value: "978-9952-34-123-4" }
               - column: { name: total_copies, valueNumeric: 3 }
               - column: { name: available_copies, valueNumeric: 2 }
@@ -34,7 +36,6 @@ databaseChangeLog:
             tableName: book
             columns:
               - column: { name: title, value: "Dəli Kür" }
-              - column: { name: author, value: "İsmayıl Şıxlı" }
               - column: { name: isbn, value: "978-9952-34-200-2" }
               - column: { name: total_copies, valueNumeric: 1 }
               - column: { name: available_copies, valueNumeric: 0 }
@@ -42,17 +43,63 @@ databaseChangeLog:
             tableName: book
             columns:
               - column: { name: title, value: "Ölüm hökmü" }
-              - column: { name: author, value: "İlyas Əfəndiyev" }
               - column: { name: total_copies, valueNumeric: 5 }
               - column: { name: available_copies, valueNumeric: 4 }
         - insert:
             tableName: book
             columns:
               - column: { name: title, value: "Köhnə kataloq" }
-              - column: { name: author, value: "Naməlum Müəllif" }
               - column: { name: total_copies, valueNumeric: 1 }
               - column: { name: available_copies, valueNumeric: 1 }
               - column: { name: archived, valueBoolean: true }
+
+        - insert:
+            tableName: author
+            columns:
+              - column: { name: full_name, value: "Qurban Səid" }
+        - insert:
+            tableName: author
+            columns:
+              - column: { name: full_name, value: "Yusif Vəzir Çəmənzəminli" }
+        - insert:
+            tableName: author
+            columns:
+              - column: { name: full_name, value: "İsmayıl Şıxlı" }
+        - insert:
+            tableName: author
+            columns:
+              - column: { name: full_name, value: "İlyas Əfəndiyev" }
+        - insert:
+            tableName: author
+            columns:
+              - column: { name: full_name, value: "Naməlum Müəllif" }
+
+        # Book-author links: "Əli və Nino" gets two authors.
+        - insert:
+            tableName: book_author
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Əli və Nino')" }
+              - column: { name: author_id, valueComputed: "(SELECT id FROM author WHERE full_name = 'Qurban Səid')" }
+        - insert:
+            tableName: book_author
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Əli və Nino')" }
+              - column: { name: author_id, valueComputed: "(SELECT id FROM author WHERE full_name = 'Yusif Vəzir Çəmənzəminli')" }
+        - insert:
+            tableName: book_author
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Dəli Kür')" }
+              - column: { name: author_id, valueComputed: "(SELECT id FROM author WHERE full_name = 'İsmayıl Şıxlı')" }
+        - insert:
+            tableName: book_author
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Ölüm hökmü')" }
+              - column: { name: author_id, valueComputed: "(SELECT id FROM author WHERE full_name = 'İlyas Əfəndiyev')" }
+        - insert:
+            tableName: book_author
+            columns:
+              - column: { name: book_id, valueComputed: "(SELECT id FROM book WHERE title = 'Köhnə kataloq')" }
+              - column: { name: author_id, valueComputed: "(SELECT id FROM author WHERE full_name = 'Naməlum Müəllif')" }
 
         - insert:
             tableName: member

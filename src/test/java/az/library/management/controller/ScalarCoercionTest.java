@@ -25,7 +25,7 @@ class ScalarCoercionTest extends WebSliceTestBase {
             "{\"bookId\": \"1\", \"memberId\": 1}",
             "{\"bookId\": true, \"memberId\": 1}"})
     void borrowRejectsCoercedIds(String json) throws Exception {
-        mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON).content(json))
+        mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verify(loanService, never()).borrow(any(), any());
@@ -33,10 +33,10 @@ class ScalarCoercionTest extends WebSliceTestBase {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"title\": \"T\", \"author\": \"A\", \"totalCopies\": 1.5}",
-            "{\"title\": \"T\", \"author\": \"A\", \"totalCopies\": \"5\"}"})
+            "{\"title\": \"T\", \"authorIds\": [1], \"totalCopies\": 1.5}",
+            "{\"title\": \"T\", \"authorIds\": [1], \"totalCopies\": \"5\"}"})
     void createBookRejectsCoercedCopies(String json) throws Exception {
-        mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON).content(json))
+        mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verify(bookService, never()).create(any());

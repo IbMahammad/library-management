@@ -28,8 +28,16 @@ public final class TestDatabase {
         if (instance == null) {
             System.setProperty("liquibase.analytics.enabled", "false");
             try {
-                // Room for several application pools plus fixture connections.
-                EmbeddedPostgres postgres = EmbeddedPostgres.builder().setServerConfig("max_connections", "200").start();
+                EmbeddedPostgres postgres = EmbeddedPostgres.builder()
+                        // Room for several application pools plus fixture connections.
+                        .setServerConfig("max_connections", "200")
+                        // Without this, initdb takes the operating system locale (on Windows e.g.
+                        // "English_United States.1252"), whose lower() leaves letters such as the Azerbaijani "İ"
+                        // unchanged. The builtin C.UTF-8 locale lower-cases by Unicode on every OS, like a UTF-8
+                        // server locale does, so case-insensitive search and uniqueness behave the same everywhere.
+                        .setLocaleConfig("locale-provider", "builtin")
+                        .setLocaleConfig("builtin-locale", "C.UTF-8")
+                        .start();
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> stopQuietly(postgres), "embedded-postgres-shutdown"));
                 instance = new TestDatabase(postgres);
             } catch (IOException e) {

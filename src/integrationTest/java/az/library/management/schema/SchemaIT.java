@@ -1,5 +1,6 @@
 package az.library.management.schema;
 
+import az.library.management.repository.AuthorRepository;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.MemberRepository;
 import az.library.management.support.AbstractAcceptanceIT;
@@ -17,8 +18,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Checks the Liquibase schema itself: the search queries can use the trigram indexes, the dev seed data never runs
- * outside the dev profile, and with the dev profile it loads 4 consistent rows per table.
+ * Checks the Liquibase schema itself: the search queries can use the trigram indexes, the author tables have the
+ * intended keys, the dev seed data never runs outside the dev profile, and with the dev profile it loads consistent rows.
  */
 class SchemaIT extends AbstractAcceptanceIT {
 
@@ -32,7 +33,44 @@ class SchemaIT extends AbstractAcceptanceIT {
                 .replace(":text", "'%nino%'")
                 .replace(":archived", "CAST(NULL AS boolean)");
 
-        assertThat(plan(sql)).contains("ix_book_title_trgm", "ix_book_author_trgm", "ix_book_isbn_trgm");
+        // The author part is the EXISTS subquery on book_author/author: it must use the trigram index on author.
+        assertThat(plan(sql)).contains("ix_book_title_trgm", "ix_author_full_name_trgm", "ix_book_isbn_trgm");
+    }
+
+    @Test
+    void authorTextSearchUsesTheTrigramIndex() throws SQLException {
+        for (int i = 0; i < 50; i++) {
+            db.author("Author " + i);
+        }
+        String sql = AuthorRepository.TEXT_SEARCH_SQL.replace(":text", "'%ilyas%'");
+
+        assertThat(plan(sql)).contains("ix_author_full_name_trgm");
+    }
+
+    @Test
+    void authorTablesHaveTheIntendedKeysAndIndexes() {
+        assertThat(db.queryStrings("SELECT pg_get_indexdef('uq_author_full_name'::regclass)"))
+                .singleElement().asString().contains("UNIQUE INDEX", "lower((full_name)::text)");
+        assertThat(db.queryStrings("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'pk_book_author'"))
+                .containsExactly("PRIMARY KEY (book_id, author_id)");
+        // confdeltype: 'c' = ON DELETE CASCADE, 'r' = ON DELETE RESTRICT
+        assertThat(db.queryStrings("SELECT confdeltype::text FROM pg_constraint WHERE conname = 'fk_book_author_book'"))
+                .containsExactly("c");
+        assertThat(db.queryStrings("SELECT confdeltype::text FROM pg_constraint WHERE conname = 'fk_book_author_author'"))
+                .containsExactly("r");
+        assertThat(db.queryStrings("SELECT indexname FROM pg_indexes WHERE tablename = 'book_author' ORDER BY indexname"))
+                .containsExactly("ix_book_author_author_id", "pk_book_author");
+        assertThat(db.queryStrings("SELECT column_name FROM information_schema.columns WHERE table_name = 'book' "
+                + "AND column_name = 'author'")).as("the old text column is gone").isEmpty();
+        assertThat(db.queryStrings("SELECT indexname FROM pg_indexes WHERE indexname = 'ix_book_author_trgm'")).isEmpty();
+    }
+
+    @Test
+    void blankAuthorNamesAreRejectedByTheDatabase() {
+        SQLException failure = db.executeExpectingFailure("INSERT INTO author (full_name) VALUES ('   ')");
+        assertThat(failure != null).as("insert of a blank name fails").isTrue();
+        // 23514 = check_violation (ck_author_full_name_not_blank)
+        assertThat(failure.getSQLState()).isEqualTo("23514");
     }
 
     @Test
@@ -65,10 +103,11 @@ class SchemaIT extends AbstractAcceptanceIT {
     void seedDataDoesNotRunWithoutTheDevProfile() {
         assertThat(db.queryLong("SELECT count(*) FROM databasechangelog WHERE id = '100-seed-dev-data'")).isZero();
         assertThat(db.queryLong("SELECT count(*) FROM databasechangelog WHERE id = '006-create-search-indexes'")).isOne();
+        assertThat(db.queryLong("SELECT count(*) FROM databasechangelog WHERE id = '007-create-author-search-index'")).isOne();
     }
 
     @Test
-    void devProfileLoadsFourConsistentRowsPerTable() throws SQLException {
+    void devProfileLoadsConsistentSeedRows() throws SQLException {
         db.execute("DROP DATABASE IF EXISTS seed_check");
         db.execute("CREATE DATABASE seed_check");
         String url = DATABASE.jdbcUrl().replace("/postgres?", "/seed_check?");
@@ -78,6 +117,13 @@ class SchemaIT extends AbstractAcceptanceIT {
             for (String table : List.of("book", "member", "app_user", "loan", "book_stock_adjustment")) {
                 assertThat(count(st, "SELECT count(*) FROM " + table)).as(table).isEqualTo(4);
             }
+            // One author per book, plus a second author for one book.
+            assertThat(count(st, "SELECT count(*) FROM author")).isEqualTo(5);
+            assertThat(count(st, "SELECT count(*) FROM book_author")).isEqualTo(5);
+            assertThat(count(st, "SELECT count(*) FROM book b WHERE NOT EXISTS "
+                    + "(SELECT 1 FROM book_author ba WHERE ba.book_id = b.id)")).as("books without an author").isZero();
+            assertThat(count(st, "SELECT count(*) FROM (SELECT book_id FROM book_author GROUP BY book_id "
+                    + "HAVING count(*) = 2) two")).as("books with two authors").isOne();
             // available = total - ACTIVE loans for every book
             assertThat(count(st, """
                     SELECT count(*) FROM book b
@@ -98,7 +144,7 @@ class SchemaIT extends AbstractAcceptanceIT {
             assertThat(count(st, "SELECT count(*) FROM app_user WHERE role = 'LIBRARIAN'")).isOne();
             assertThat(count(st, "SELECT count(*) FROM loan WHERE status = 'ACTIVE' AND due_date < CURRENT_DATE")).as("overdue").isOne();
             assertThat(count(st, "SELECT count(*) FROM app_user WHERE password_hash LIKE '$2a$12$%'")).isEqualTo(4);
-            assertThat(dev.api().get("/api/v1/books/1").status()).isIn(200, 401);
+            assertThat(dev.api().get("/api/books/1").status()).isIn(200, 401);
         } finally {
             db.execute("DROP DATABASE IF EXISTS seed_check WITH (FORCE)");
         }

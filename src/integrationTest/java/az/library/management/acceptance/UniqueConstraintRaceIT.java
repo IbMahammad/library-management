@@ -59,12 +59,14 @@ class UniqueConstraintRaceIT extends AbstractAcceptanceIT {
 
     @Test
     void duplicateIsbnCaughtByTheUniqueConstraintIs409() throws Exception {
+        long author = db.author("A");
         Response response;
         try (LockBlocker blocker = new LockBlocker(DATABASE); Workers workers = new Workers(1)) {
-            blocker.execute("INSERT INTO book (title, author, isbn, total_copies, available_copies) "
-                    + "VALUES ('First', 'A', '978-9952-34-123-X', 1, 1)");
-            Future<Response> creating = workers.submit(() -> api.post("/api/v1/books",
-                    "{\"title\":\"Second\",\"author\":\"B\",\"isbn\":\"978-9952-34-123-X\",\"totalCopies\":2}"));
+            blocker.execute("WITH first AS (INSERT INTO book (title, isbn, total_copies, available_copies) "
+                    + "VALUES ('First', '978-9952-34-123-X', 1, 1) RETURNING id) "
+                    + "INSERT INTO book_author (book_id, author_id) SELECT id, ? FROM first", author);
+            Future<Response> creating = workers.submit(() -> api.post("/api/books", "{\"title\":\"Second\","
+                    + "\"authorIds\":[" + author + "],\"isbn\":\"978-9952-34-123-X\",\"totalCopies\":2}"));
             blocker.awaitWaiters(1, List.of(creating));
             blocker.commit();
             response = workers.result(creating);

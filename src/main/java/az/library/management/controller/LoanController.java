@@ -1,8 +1,8 @@
 package az.library.management.controller;
 
 import az.library.management.model.enums.LoanStatus;
-import az.library.management.model.request.LoanCreateRequestV1;
-import az.library.management.model.response.LoanResponseV1;
+import az.library.management.model.request.LoanCreateRequest;
+import az.library.management.model.response.LoanResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.service.LoanService;
 import az.library.management.security.CurrentUser;
@@ -30,12 +30,12 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/** HTTP endpoints for borrowing and returning books (/api/v1/loans). Business rules live in LoanService. */
+/** HTTP endpoints for borrowing and returning books (/api/loans). Business rules live in LoanService. */
 @Tag(name = "Loans", description = "Borrow and return books")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(path = "/api/v1/loans", produces = MediaType.APPLICATION_JSON_VALUE)
-public class LoanControllerV1 {
+@RequestMapping(path = "/api/loans", produces = MediaType.APPLICATION_JSON_VALUE)
+public class LoanController {
 
     private final LoanService loanService;
 
@@ -44,9 +44,9 @@ public class LoanControllerV1 {
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND, BOOK_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "MEMBER_INACTIVE, BOOK_ARCHIVED, BOOK_UNAVAILABLE, LOAN_LIMIT_REACHED")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<LoanResponseV1> borrow(@Valid @RequestBody LoanCreateRequestV1 request,
-                                                 @AuthenticationPrincipal Jwt jwt) {
-        LoanResponseV1 created = loanService.borrow(request, CurrentUser.from(jwt));
+    public ResponseEntity<LoanResponse> borrow(@Valid @RequestBody LoanCreateRequest request,
+                                               @AuthenticationPrincipal Jwt jwt) {
+        LoanResponse created = loanService.borrow(request, CurrentUser.from(jwt));
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -56,22 +56,22 @@ public class LoanControllerV1 {
     @ApiResponse(responseCode = "404", description = "LOAN_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "LOAN_ALREADY_RETURNED")
     @PostMapping("/{id}/return")
-    public LoanResponseV1 returnLoan(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                                     @AuthenticationPrincipal Jwt jwt) {
+    public LoanResponse returnLoan(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                                   @AuthenticationPrincipal Jwt jwt) {
         return loanService.returnLoan(id, CurrentUser.from(jwt));
     }
 
     @Operation(summary = "Get a loan")
     @ApiResponse(responseCode = "404", description = "LOAN_NOT_FOUND")
     @GetMapping("/{id}")
-    public LoanResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                              @AuthenticationPrincipal Jwt jwt) {
+    public LoanResponse get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                            @AuthenticationPrincipal Jwt jwt) {
         return loanService.get(id, CurrentUser.from(jwt));
     }
 
     @Operation(summary = "List loans", description = "A MEMBER sees only their own loans.")
     @GetMapping
-    public PageResponse<LoanResponseV1> list(
+    public PageResponse<LoanResponse> list(
             @Parameter(description = "Only loans of this member")
             @RequestParam(name = "memberId", required = false) @Positive(message = "{validation.positive}") Long memberId,
             @Parameter(description = "Only loans in this status")

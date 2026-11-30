@@ -3,8 +3,8 @@ package az.library.management.service;
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.entity.AppUserEntity;
-import az.library.management.model.request.LoginRequestV1;
-import az.library.management.model.response.LoginResponseV1;
+import az.library.management.model.request.LoginRequest;
+import az.library.management.model.response.LoginResponse;
 import az.library.management.repository.AppUserRepository;
 import az.library.management.security.CurrentUser;
 import az.library.management.security.LoginAttemptLimiter;
@@ -53,7 +53,7 @@ public class AuthService {
     }
 
     @Transactional(readOnly = true)
-    public LoginResponseV1 login(LoginRequestV1 request, String clientIp) {
+    public LoginResponse login(LoginRequest request, String clientIp) {
         String username = request.username().strip().toLowerCase(Locale.ROOT);
         if (limiter.isBlocked(clientIp, username)) {
             throw new ApiException(ErrorCode.TOO_MANY_ATTEMPTS);
@@ -67,7 +67,7 @@ public class AuthService {
             throw new ApiException(ErrorCode.UNAUTHORIZED);
         }
         limiter.recordSuccess(clientIp, username);
-        return new LoginResponseV1(issueToken(user.get()), "Bearer", properties.jwtTtl().toSeconds());
+        return new LoginResponse(issueToken(user.get()), "Bearer", properties.jwtTtl().toSeconds());
     }
 
     private String issueToken(AppUserEntity user) {

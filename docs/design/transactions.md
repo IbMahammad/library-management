@@ -1,6 +1,6 @@
 # Lending transaction design
 
-Scope: `POST /api/v1/loans` (borrow), `POST /api/v1/loans/{id}/return` (return) and the administrative operations that
+Scope: `POST /api/loans` (borrow), `POST /api/loans/{id}/return` (return) and the administrative operations that
 touch the same rows (section 7). This document explains **why** the code in `LoanService`, `BookService`,
 `MemberService`, `StockAdjustmentService` and the repositories is safe when many requests run at the same time, also on
 several application instances.

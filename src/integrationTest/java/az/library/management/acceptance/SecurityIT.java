@@ -22,7 +22,7 @@ class SecurityIT extends AbstractAcceptanceIT {
     private static final String HASH = new BCryptPasswordEncoder(4).encode(PASSWORD);
 
     private Response login(String username, String password) {
-        return api.anonymous().post("/api/v1/auth/login", json("username", username, "password", password));
+        return api.anonymous().post("/api/auth/login", json("username", username, "password", password));
     }
 
     @Test
@@ -36,8 +36,8 @@ class SecurityIT extends AbstractAcceptanceIT {
         assertThat(response.text("tokenType")).isEqualTo("Bearer");
         assertThat(response.json().path("expiresIn").asLong()).isEqualTo(3600);
         ApiClient asAysel = api.withToken(response.text("accessToken"));
-        assertThat(asAysel.get("/api/v1/members/me").json().path("id").asLong()).isEqualTo(member);
-        assertProblem(asAysel.get("/api/v1/members"), 403, "FORBIDDEN", "Bu əməliyyat üçün icazəniz yoxdur");
+        assertThat(asAysel.get("/api/members/me").json().path("id").asLong()).isEqualTo(member);
+        assertProblem(asAysel.get("/api/members"), 403, "FORBIDDEN", "Bu əməliyyat üçün icazəniz yoxdur");
     }
 
     @Test
@@ -66,9 +66,9 @@ class SecurityIT extends AbstractAcceptanceIT {
 
     @Test
     void missingInvalidOrExpiredTokensAre401() {
-        assertProblem(api.anonymous().get("/api/v1/books"), 401, "UNAUTHORIZED", null);
-        assertProblem(api.withToken("not-a-jwt").get("/api/v1/books"), 401, "UNAUTHORIZED", null);
-        assertProblem(api.withToken(TestTokens.expiredLibrarian()).get("/api/v1/books"), 401, "UNAUTHORIZED", null);
+        assertProblem(api.anonymous().get("/api/books"), 401, "UNAUTHORIZED", null);
+        assertProblem(api.withToken("not-a-jwt").get("/api/books"), 401, "UNAUTHORIZED", null);
+        assertProblem(api.withToken(TestTokens.expiredLibrarian()).get("/api/books"), 401, "UNAUTHORIZED", null);
         // Public endpoints need no token.
         assertThat(api.anonymous().get("/actuator/health").status()).isEqualTo(200);
         assertThat(api.anonymous().get("/v3/api-docs").status()).isEqualTo(200);
@@ -85,12 +85,12 @@ class SecurityIT extends AbstractAcceptanceIT {
         assertProblem(asAysel.borrow(book, other), 403, "FORBIDDEN", null);
         assertProblem(asAysel.returnLoan(othersLoan), 403, "FORBIDDEN", null);
         assertProblem(asAysel.getLoan(othersLoan), 403, "FORBIDDEN", null);
-        assertProblem(asAysel.get("/api/v1/loans?memberId=" + other), 403, "FORBIDDEN", null);
+        assertProblem(asAysel.get("/api/loans?memberId=" + other), 403, "FORBIDDEN", null);
         assertThat(db.availableCopies(book)).as("nothing changed").isEqualTo(1);
 
         Response own = asAysel.borrow(book, aysel);
         assertThat(own.status()).as("%s", own).isEqualTo(201);
-        Response list = asAysel.get("/api/v1/loans");
+        Response list = asAysel.get("/api/loans");
         assertThat(list.json().path("totalElements").asLong()).as("only the member's own loans").isEqualTo(1);
         assertThat(asAysel.returnLoan(own.id()).status()).isEqualTo(200);
     }
@@ -104,17 +104,17 @@ class SecurityIT extends AbstractAcceptanceIT {
         assertThat(asMember.getBook(visible).status()).isEqualTo(200);
         assertProblem(asMember.getBook(archived), 404, "BOOK_NOT_FOUND", null);
         // The archived filter is ignored for members: they always get only the books that can be borrowed.
-        Response list = asMember.get("/api/v1/books?archived=true");
+        Response list = asMember.get("/api/books?archived=true");
         assertThat(list.json().path("totalElements").asLong()).isEqualTo(1);
         assertThat(list.json().path("content").get(0).path("id").asLong()).isEqualTo(visible);
         assertProblem(asMember.archiveBook(visible), 403, "FORBIDDEN", null);
-        assertProblem(asMember.createBook("T", 1), 403, "FORBIDDEN", null);
+        assertProblem(asMember.createBook("T", 1, db.author("A")), 403, "FORBIDDEN", null);
         assertProblem(asMember.adjustStock(visible, "ADD", 1, "x"), 403, "FORBIDDEN", null);
     }
 
     @Test
     void crossOriginRequestsAreNotAllowedByDefault() {
-        Response preflight = api.send(api.request("/api/v1/books", null)
+        Response preflight = api.send(api.request("/api/books", null)
                 .header("Origin", "https://evil.example")
                 .header("Access-Control-Request-Method", "POST")
                 .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));

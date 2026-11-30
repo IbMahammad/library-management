@@ -31,7 +31,6 @@ databaseChangeLog:
         # pg_trgm is a trusted extension: the database owner may create it without superuser rights.
         - sql: { sql: CREATE EXTENSION IF NOT EXISTS pg_trgm }
         - sql: { sql: CREATE INDEX ix_book_title_trgm ON book USING gin (lower(title) gin_trgm_ops) }
-        - sql: { sql: CREATE INDEX ix_book_author_trgm ON book USING gin (lower(author) gin_trgm_ops) }
         - sql: { sql: "CREATE INDEX ix_book_isbn_trgm ON book USING gin (lower(replace(isbn, '-', '')) gin_trgm_ops)" }
         - sql: { sql: CREATE INDEX ix_member_full_name_trgm ON member USING gin (lower(full_name) gin_trgm_ops) }
         - sql: { sql: CREATE INDEX ix_member_email_trgm ON member USING gin (email gin_trgm_ops) }

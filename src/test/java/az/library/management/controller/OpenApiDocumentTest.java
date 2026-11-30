@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Renders the real OpenAPI document and Swagger UI redirect inside a web slice (springdoc auto-config imported). */
-@WebMvcTest(controllers = {BookControllerV1.class, MemberControllerV1.class, LoanControllerV1.class, AuthControllerV1.class})
+@WebMvcTest(controllers = {BookController.class, MemberController.class, LoanController.class, AuthController.class})
 @Import({LocaleConfig.class, OpenApiConfig.class, SecurityConfig.class, SecurityProblemHandler.class})
 @TestPropertySource(properties = "library.security.jwt-secret=web-slice-test-secret-0123456789-abcdefghij")
 @ImportAutoConfiguration({SpringDocConfiguration.class, SpringDocConfigProperties.class,
@@ -54,27 +54,27 @@ class OpenApiDocumentTest {
     private static final String PROBLEM_REF = "#/components/schemas/Problem";
 
     private static final List<String> ENDPOINTS = List.of(
-            "POST /api/v1/auth/login",
-            "POST /api/v1/books", "GET /api/v1/books", "GET /api/v1/books/{id}", "PUT /api/v1/books/{id}",
-            "DELETE /api/v1/books/{id}", "POST /api/v1/books/{id}/archive", "POST /api/v1/books/{id}/reactivate",
-            "POST /api/v1/books/{id}/stock-adjustments", "GET /api/v1/books/{id}/stock-adjustments",
-            "POST /api/v1/members", "GET /api/v1/members", "GET /api/v1/members/me", "GET /api/v1/members/{id}",
-            "PUT /api/v1/members/{id}", "DELETE /api/v1/members/{id}", "POST /api/v1/members/{id}/deactivate",
-            "POST /api/v1/members/{id}/reactivate",
-            "POST /api/v1/loans", "GET /api/v1/loans", "GET /api/v1/loans/{id}", "POST /api/v1/loans/{id}/return");
+            "POST /api/auth/login",
+            "POST /api/books", "GET /api/books", "GET /api/books/{id}", "PUT /api/books/{id}",
+            "DELETE /api/books/{id}", "POST /api/books/{id}/archive", "POST /api/books/{id}/reactivate",
+            "POST /api/books/{id}/stock-adjustments", "GET /api/books/{id}/stock-adjustments",
+            "POST /api/members", "GET /api/members", "GET /api/members/me", "GET /api/members/{id}",
+            "PUT /api/members/{id}", "DELETE /api/members/{id}", "POST /api/members/{id}/deactivate",
+            "POST /api/members/{id}/reactivate",
+            "POST /api/loans", "GET /api/loans", "GET /api/loans/{id}", "POST /api/loans/{id}/return");
 
     /** Every business conflict code, on the operation that can return it. */
     private static final Map<String, List<String>> CONFLICTS = Map.of(
-            "POST /api/v1/loans", List.of("MEMBER_INACTIVE", "BOOK_ARCHIVED", "BOOK_UNAVAILABLE", "LOAN_LIMIT_REACHED"),
-            "POST /api/v1/loans/{id}/return", List.of("LOAN_ALREADY_RETURNED"),
-            "POST /api/v1/books", List.of("BOOK_ISBN_ALREADY_EXISTS"),
-            "PUT /api/v1/books/{id}", List.of("BOOK_ISBN_ALREADY_EXISTS"),
-            "DELETE /api/v1/books/{id}", List.of("BOOK_HAS_HISTORY"),
-            "POST /api/v1/books/{id}/stock-adjustments",
+            "POST /api/loans", List.of("MEMBER_INACTIVE", "BOOK_ARCHIVED", "BOOK_UNAVAILABLE", "LOAN_LIMIT_REACHED"),
+            "POST /api/loans/{id}/return", List.of("LOAN_ALREADY_RETURNED"),
+            "POST /api/books", List.of("BOOK_ISBN_ALREADY_EXISTS"),
+            "PUT /api/books/{id}", List.of("BOOK_ISBN_ALREADY_EXISTS"),
+            "DELETE /api/books/{id}", List.of("BOOK_HAS_HISTORY"),
+            "POST /api/books/{id}/stock-adjustments",
             List.of("NOT_ENOUGH_AVAILABLE_COPIES", "TOTAL_COPIES_LIMIT_EXCEEDED"),
-            "POST /api/v1/members", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
-            "PUT /api/v1/members/{id}", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
-            "DELETE /api/v1/members/{id}", List.of("MEMBER_HAS_HISTORY"));
+            "POST /api/members", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
+            "PUT /api/members/{id}", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
+            "DELETE /api/members/{id}", List.of("MEMBER_HAS_HISTORY"));
 
     @Autowired
     private MockMvc mvc;
@@ -105,10 +105,10 @@ class OpenApiDocumentTest {
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"))
                 .andExpect(jsonPath("$.security[0].bearerAuth").exists())
                 // ...and lifted on login (no lock icon)
-                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isArray())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty())
-                .andExpect(jsonPath("$.paths['/api/v1/books'].post.security").doesNotExist())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].description")
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isArray())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isEmpty())
+                .andExpect(jsonPath("$.paths['/api/books'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].description")
                         .value("TOO_MANY_ATTEMPTS"))
                 // Problem schema for error bodies; request bodies reject unknown properties
                 .andExpect(jsonPath("$.components.schemas.Problem.properties.code").exists())
@@ -136,9 +136,9 @@ class OpenApiDocumentTest {
         });
 
         // Every operation documents exactly one success status, with a JSON body unless it is a 204.
-        Map<String, String> nonDefaultSuccess = Map.of("POST /api/v1/books", "201", "POST /api/v1/members", "201",
-                "POST /api/v1/loans", "201", "POST /api/v1/books/{id}/stock-adjustments", "201",
-                "DELETE /api/v1/books/{id}", "204", "DELETE /api/v1/members/{id}", "204");
+        Map<String, String> nonDefaultSuccess = Map.of("POST /api/books", "201", "POST /api/members", "201",
+                "POST /api/loans", "201", "POST /api/books/{id}/stock-adjustments", "201",
+                "DELETE /api/books/{id}", "204", "DELETE /api/members/{id}", "204");
         operations.forEach((label, op) -> {
             String expected = nonDefaultSuccess.getOrDefault(label, "200");
             List<String> success = op.get("responses").propertyNames().stream().filter(c -> c.startsWith("2")).toList();
@@ -162,8 +162,8 @@ class OpenApiDocumentTest {
         }));
 
         // List responses are typed pages (PageResponse<Book> etc.), not an untyped generic envelope.
-        Map<String, String> expectedItems = Map.of("GET /api/v1/books", "Book", "GET /api/v1/members", "Member",
-                "GET /api/v1/loans", "Loan", "GET /api/v1/books/{id}/stock-adjustments", "StockAdjustment");
+        Map<String, String> expectedItems = Map.of("GET /api/books", "Book", "GET /api/members", "Member",
+                "GET /api/loans", "Loan", "GET /api/books/{id}/stock-adjustments", "StockAdjustment");
         expectedItems.forEach((label, item) -> {
             String ref = operations.get(label).at("/responses/200/content/application~1json/schema/$ref").asString();
             JsonNode pageSchema = doc.get("components").get("schemas").get(ref.substring(ref.lastIndexOf('/') + 1));
@@ -173,9 +173,9 @@ class OpenApiDocumentTest {
         });
 
         // The filters are documented query parameters.
-        assertThat(parameterNames(operations.get("GET /api/v1/books"))).contains("q", "archived");
-        assertThat(parameterNames(operations.get("GET /api/v1/members"))).contains("q", "active");
-        assertThat(parameterNames(operations.get("GET /api/v1/loans"))).contains("memberId", "status", "overdue");
+        assertThat(parameterNames(operations.get("GET /api/books"))).contains("q", "archived");
+        assertThat(parameterNames(operations.get("GET /api/members"))).contains("q", "active");
+        assertThat(parameterNames(operations.get("GET /api/loans"))).contains("memberId", "status", "overdue");
     }
 
     private static List<String> parameterNames(JsonNode operation) {

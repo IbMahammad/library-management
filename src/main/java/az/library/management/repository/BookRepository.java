@@ -77,19 +77,36 @@ public interface BookRepository extends JpaRepository<BookEntity, Long> {
 
     /**
      * Text search ({@code text}: lower-case LIKE pattern, {@code isbnText}: the same without hyphens). Each condition is
-     * written exactly like a trigram index expression in 006-indexes.yaml, so PostgreSQL can use those indexes.
+     * written exactly like a trigram index expression (006-indexes.yaml, and ix_author_full_name_trgm in
+     * 007-author.yaml), so PostgreSQL can use those indexes.
+     *
+     * <p>Two halves joined by UNION: books whose title or ISBN matches, and books with a matching author. The author
+     * half is an EXISTS subquery, not a JOIN, so a book with two matching authors is still one row; UNION removes a
+     * book that matches in both halves. Why not one WHERE with "... OR EXISTS (...)": PostgreSQL cannot put a subquery
+     * into the same bitmap index scan as the other conditions, so it would read the whole book table and the title and
+     * ISBN indexes would never be used (SchemaIT checks the plan).
      */
     String TEXT_SEARCH_SQL = """
-            SELECT * FROM book b
-            WHERE (lower(b.title) LIKE :text ESCAPE '\\'
-                   OR lower(b.author) LIKE :text ESCAPE '\\'
-                   OR lower(replace(b.isbn, '-', '')) LIKE :isbnText ESCAPE '\\')
-              AND (CAST(:archived AS boolean) IS NULL OR b.archived = :archived)
+            SELECT * FROM (
+                SELECT * FROM book b
+                WHERE lower(b.title) LIKE :text ESCAPE '\\'
+                   OR lower(replace(b.isbn, '-', '')) LIKE :isbnText ESCAPE '\\'
+                UNION
+                SELECT * FROM book b
+                WHERE EXISTS (SELECT 1
+                              FROM book_author ba
+                              JOIN author a ON a.id = ba.author_id
+                              WHERE ba.book_id = b.id AND lower(a.full_name) LIKE :text ESCAPE '\\')
+            ) b
+            WHERE (CAST(:archived AS boolean) IS NULL OR b.archived = :archived)
             """;
 
     @Query(value = TEXT_SEARCH_SQL, countQuery = "SELECT count(*) FROM (" + TEXT_SEARCH_SQL + ") matches", nativeQuery = true)
     Page<BookEntity> searchByText(@Param("text") String text, @Param("isbnText") String isbnText,
                                   @Param("archived") Boolean archived, Pageable pageable);
+
+    /** True when at least one book is linked to this author (served by ix_book_author_author_id). */
+    boolean existsByAuthorsId(long authorId);
 
     /** All books, optionally only archived (true) or only not archived (false). */
     @Query("select b from BookEntity b where (:archived is null or b.archived = :archived)")

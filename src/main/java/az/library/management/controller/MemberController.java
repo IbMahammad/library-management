@@ -1,9 +1,9 @@
 package az.library.management.controller;
 
-import az.library.management.model.request.MemberCreateRequestV1;
-import az.library.management.model.request.MemberUpdateRequestV1;
+import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.request.TextRules;
-import az.library.management.model.response.MemberResponseV1;
+import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.service.MemberService;
 import az.library.management.security.CurrentUser;
@@ -37,12 +37,12 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/** HTTP endpoints for members (/api/v1/members): registration, search, edits and deactivation. */
+/** HTTP endpoints for members (/api/members): registration, search, edits and deactivation. */
 @Tag(name = "Members", description = "Library members")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(path = "/api/v1/members", produces = MediaType.APPLICATION_JSON_VALUE)
-public class MemberControllerV1 {
+@RequestMapping(path = "/api/members", produces = MediaType.APPLICATION_JSON_VALUE)
+public class MemberController {
 
     private final MemberService memberService;
 
@@ -50,8 +50,8 @@ public class MemberControllerV1 {
     @ApiResponse(responseCode = "201", description = "Created")
     @ApiResponse(responseCode = "409", description = "MEMBER_EMAIL_ALREADY_EXISTS")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<MemberResponseV1> create(@Valid @RequestBody MemberCreateRequestV1 request) {
-        MemberResponseV1 created = memberService.create(request);
+    public ResponseEntity<MemberResponse> create(@Valid @RequestBody MemberCreateRequest request) {
+        MemberResponse created = memberService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -59,20 +59,20 @@ public class MemberControllerV1 {
 
     @Operation(summary = "My member record", description = "MEMBER role only.")
     @GetMapping("/me")
-    public MemberResponseV1 me(@AuthenticationPrincipal Jwt jwt) {
+    public MemberResponse me(@AuthenticationPrincipal Jwt jwt) {
         return memberService.me(CurrentUser.from(jwt));
     }
 
     @Operation(summary = "Get a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @GetMapping("/{id}")
-    public MemberResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
+    public MemberResponse get(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.get(id);
     }
 
     @Operation(summary = "List or search members")
     @GetMapping
-    public PageResponse<MemberResponseV1> list(
+    public PageResponse<MemberResponse> list(
             @Parameter(description = "Text in full name or e-mail (case-insensitive)")
             @RequestParam(name = "q", required = false)
             @Size(max = 100, message = "{validation.size.max}")
@@ -90,22 +90,22 @@ public class MemberControllerV1 {
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "MEMBER_EMAIL_ALREADY_EXISTS")
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public MemberResponseV1 update(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                                   @Valid @RequestBody MemberUpdateRequestV1 request) {
+    public MemberResponse update(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                                 @Valid @RequestBody MemberUpdateRequest request) {
         return memberService.update(id, request);
     }
 
     @Operation(summary = "Deactivate a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @PostMapping("/{id}/deactivate")
-    public MemberResponseV1 deactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
+    public MemberResponse deactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.deactivate(id);
     }
 
     @Operation(summary = "Reactivate a member")
     @ApiResponse(responseCode = "404", description = "MEMBER_NOT_FOUND")
     @PostMapping("/{id}/reactivate")
-    public MemberResponseV1 reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
+    public MemberResponse reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return memberService.reactivate(id);
     }
 

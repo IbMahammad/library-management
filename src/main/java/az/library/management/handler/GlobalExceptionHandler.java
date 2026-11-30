@@ -63,7 +63,9 @@ public class GlobalExceptionHandler {
             "uq_member_email", ErrorCode.MEMBER_EMAIL_ALREADY_EXISTS,
             "fk_loan_book", ErrorCode.BOOK_HAS_HISTORY,
             "fk_book_stock_adjustment_book", ErrorCode.BOOK_HAS_HISTORY,
-            "fk_loan_member", ErrorCode.MEMBER_HAS_HISTORY);
+            "fk_loan_member", ErrorCode.MEMBER_HAS_HISTORY,
+            "uq_author_full_name", ErrorCode.AUTHOR_ALREADY_EXISTS,
+            "fk_book_author_author", ErrorCode.AUTHOR_HAS_BOOKS);
 
     private final MessageSource messageSource;
 

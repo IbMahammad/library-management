@@ -6,7 +6,7 @@ import java.time.Instant;
 
 /** A member as returned by the API. */
 @Schema(name = "Member")
-public record MemberResponseV1(
+public record MemberResponse(
         @Schema(example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
         @Schema(example = "Aysel Məmmədova", requiredMode = Schema.RequiredMode.REQUIRED)

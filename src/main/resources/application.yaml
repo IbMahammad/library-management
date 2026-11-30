@@ -20,6 +20,9 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        # Lazy collections (a book's authors) are loaded for up to 50 owners in one query (WHERE book_id IN (...)),
+        # so mapping a page of 20 books costs 1 extra query instead of 20 (the N+1 problem).
+        default_batch_fetch_size: 50
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     # Separate connection settings => Boot gives Liquibase its own DataSource, so migrations do NOT inherit the

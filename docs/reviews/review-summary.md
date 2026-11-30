@@ -14,7 +14,7 @@ Findings from the earlier design and code reviews that still shape the code, and
 | Jackson 3 accepts `1.9` for an int and `"5"` for a number. | `accept-float-as-int: false`, `allow-coercion-of-scalars: false`, `fail-on-unknown-properties: true`. | `ScalarCoercionTest` |
 | Liquibase inherited the request-path timeouts. | Liquibase has its own DataSource. | (configuration) |
 | Lock waiters hold pooled connections. | `lock_timeout` 2 s. | `LockTimeoutIT` |
-| Deep OFFSET pagination. | `page` ≤ 100,000, `size` ≤ 100. | `BookControllerV1Test` |
+| Deep OFFSET pagination. | `page` ≤ 100,000, `size` ≤ 100. | `BookControllerTest` |
 | Echoed unknown property names unbounded. | Capped at 100 characters. | `GlobalExceptionHandlerWebTest` |
 | Container hardening. | Loopback-only ports, `cap_drop: [ALL]`, `no-new-privileges`, non-root user. | static review in `docs/docker.md` |
 | Constraint-name detection relied on English server messages. | **Fixed in the refactor:** the name comes from `PSQLException.getServerErrorMessage().getConstraint()`. | `DatabaseErrorClassificationTest` |

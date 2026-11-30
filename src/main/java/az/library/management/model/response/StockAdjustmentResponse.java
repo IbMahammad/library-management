@@ -7,7 +7,7 @@ import java.time.Instant;
 
 /** One entry of a book's stock-adjustment history, with the book's stock right after it. */
 @Schema(name = "StockAdjustment")
-public record StockAdjustmentResponseV1(
+public record StockAdjustmentResponse(
         @Schema(example = "7", requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
         @Schema(example = "1", requiredMode = Schema.RequiredMode.REQUIRED)

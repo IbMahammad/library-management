@@ -1,0 +1,70 @@
+# Authors and the many-to-many link between books and authors. A book has one or more authors (checked by the
+# application: BookEntity.replaceAuthors), and one author can write many books.
+databaseChangeLog:
+  - changeSet:
+      id: 007-create-author
+      author: library
+      comment: >-
+        Authors. The name is stored as entered (only stripped). Uniqueness is case-insensitive through a unique index on
+        lower(full_name): PostgreSQL decides what "the same name" means, so Java and the database can never disagree
+        about letters such as the Azerbaijani İ/i and I/ı.
+      changes:
+        - createTable:
+            tableName: author
+            columns:
+              - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
+                          constraints: { primaryKey: true, primaryKeyName: pk_author } }
+              - column: { name: full_name, type: varchar(255), constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamptz, defaultValueComputed: now(), constraints: { nullable: false } }
+        - sql:
+            sql: ALTER TABLE author ADD CONSTRAINT ck_author_full_name_not_blank CHECK (btrim(full_name) <> '')
+        # A unique constraint cannot be built on an expression, so this is a unique index. A violation still reports
+        # the index name as the constraint name, which GlobalExceptionHandler maps to 409 AUTHOR_ALREADY_EXISTS.
+        - sql: { sql: CREATE UNIQUE INDEX uq_author_full_name ON author (lower(full_name)) }
+
+  - changeSet:
+      id: 007-create-book-author
+      author: library
+      comment: >-
+        Which author wrote which book. The composite primary key stops the same pair from being stored twice. Deleting
+        a book removes its links (CASCADE); an author that still has books cannot be deleted (RESTRICT).
+      changes:
+        - createTable:
+            tableName: book_author
+            columns:
+              # The same primaryKeyName on both columns makes one composite primary key (book_id, author_id).
+              - column: { name: book_id, type: bigint,
+                          constraints: { nullable: false, primaryKey: true, primaryKeyName: pk_book_author } }
+              - column: { name: author_id, type: bigint,
+                          constraints: { nullable: false, primaryKey: true, primaryKeyName: pk_book_author } }
+        - addForeignKeyConstraint:
+            constraintName: fk_book_author_book
+            baseTableName: book_author
+            baseColumnNames: book_id
+            referencedTableName: book
+            referencedColumnNames: id
+            onUpdate: RESTRICT
+            onDelete: CASCADE
+        - addForeignKeyConstraint:
+            constraintName: fk_book_author_author
+            baseTableName: book_author
+            baseColumnNames: author_id
+            referencedTableName: author
+            referencedColumnNames: id
+            onUpdate: RESTRICT
+            onDelete: RESTRICT
+        # The primary key index starts with book_id, so it already serves "authors of a book". This one serves the
+        # other direction: "does this author have books?" (AuthorService.delete and the RESTRICT check).
+        - createIndex:
+            indexName: ix_book_author_author_id
+            tableName: book_author
+            columns: [ { column: { name: author_id } } ]
+
+  - changeSet:
+      id: 007-create-author-search-index
+      author: library
+      comment: >-
+        Trigram index for the author part of the book "q" search and for GET /authors?q=. The expression must match
+        the search SQL in BookRepository / AuthorRepository exactly. pg_trgm is created in 006-indexes.yaml.
+      changes:
+        - sql: { sql: CREATE INDEX ix_author_full_name_trgm ON author USING gin (lower(full_name) gin_trgm_ops) }

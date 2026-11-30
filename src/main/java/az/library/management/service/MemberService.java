@@ -3,9 +3,9 @@ package az.library.management.service;
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.entity.MemberEntity;
-import az.library.management.model.request.MemberCreateRequestV1;
-import az.library.management.model.request.MemberUpdateRequestV1;
-import az.library.management.model.response.MemberResponseV1;
+import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.request.MemberUpdateRequest;
+import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
@@ -34,14 +34,14 @@ public class MemberService {
     private final Clock clock;
 
     @Transactional
-    public MemberResponseV1 create(MemberCreateRequestV1 request) {
+    public MemberResponse create(MemberCreateRequest request) {
         MemberEntity member = new MemberEntity(request.fullName().strip(), request.email().toLowerCase(Locale.ROOT),
                 clock.instant());
         return toResponse(memberRepository.saveAndFlush(member));
     }
 
     @Transactional(readOnly = true)
-    public MemberResponseV1 get(long id) {
+    public MemberResponse get(long id) {
         return memberRepository.findById(id)
                 .map(MemberService::toResponse)
                 .orElseThrow(() -> new ApiException(ErrorCode.MEMBER_NOT_FOUND));
@@ -49,7 +49,7 @@ public class MemberService {
 
     /** The member record of the logged-in MEMBER. */
     @Transactional(readOnly = true)
-    public MemberResponseV1 me(CurrentUser user) {
+    public MemberResponse me(CurrentUser user) {
         if (user.memberId() == null) {
             throw new ApiException(ErrorCode.MEMBER_NOT_FOUND);
         }
@@ -58,7 +58,7 @@ public class MemberService {
 
     /** {@code query} matches the full name or e-mail; null filters are not applied. */
     @Transactional(readOnly = true)
-    public PageResponse<MemberResponseV1> search(String query, Boolean active, Pageable pageable) {
+    public PageResponse<MemberResponse> search(String query, Boolean active, Pageable pageable) {
         String text = LikePatterns.contains(query);
         Page<MemberEntity> page = text == null
                 ? memberRepository.findAllFiltered(active, pageable)
@@ -67,7 +67,7 @@ public class MemberService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public MemberResponseV1 update(long id, MemberUpdateRequestV1 request) {
+    public MemberResponse update(long id, MemberUpdateRequest request) {
         memberRepository.lockById(id).orElseThrow(() -> new ApiException(ErrorCode.MEMBER_NOT_FOUND));
         // Loaded after the lock, so this is the latest version. Dirty checking writes only name and e-mail.
         MemberEntity member = memberRepository.findById(id).orElseThrow();
@@ -76,12 +76,12 @@ public class MemberService {
     }
 
     @Transactional
-    public MemberResponseV1 deactivate(long id) {
+    public MemberResponse deactivate(long id) {
         return setActive(id, false);
     }
 
     @Transactional
-    public MemberResponseV1 reactivate(long id) {
+    public MemberResponse reactivate(long id) {
         return setActive(id, true);
     }
 
@@ -96,7 +96,7 @@ public class MemberService {
         RowCounts.requireExactlyOne(memberRepository.deleteMember(id), "delete member " + id);
     }
 
-    private MemberResponseV1 setActive(long id, boolean active) {
+    private MemberResponse setActive(long id, boolean active) {
         // One UPDATE: it waits for a borrow holding the member's lock, and a later borrow sees the new flag.
         if (memberRepository.setActive(id, active) == 0) {
             throw new ApiException(ErrorCode.MEMBER_NOT_FOUND);
@@ -104,8 +104,8 @@ public class MemberService {
         return toResponse(memberRepository.findById(id).orElseThrow());
     }
 
-    static MemberResponseV1 toResponse(MemberEntity member) {
-        return new MemberResponseV1(member.getId(), member.getFullName(), member.getEmail(), member.isActive(),
+    static MemberResponse toResponse(MemberEntity member) {
+        return new MemberResponse(member.getId(), member.getFullName(), member.getEmail(), member.isActive(),
                 member.getCreatedAt());
     }
 }

@@ -6,9 +6,9 @@ import az.library.management.model.entity.BookEntity;
 import az.library.management.model.entity.StockAdjustmentEntity;
 import az.library.management.model.enums.StockAdjustmentType;
 import az.library.management.model.projection.BookLockView;
-import az.library.management.model.request.StockAdjustmentRequestV1;
+import az.library.management.model.request.StockAdjustmentRequest;
 import az.library.management.model.response.PageResponse;
-import az.library.management.model.response.StockAdjustmentResponseV1;
+import az.library.management.model.response.StockAdjustmentResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.StockAdjustmentRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,12 +60,12 @@ class StockAdjustmentServiceTest {
         }));
     }
 
-    private static StockAdjustmentRequestV1 add(int copies) {
-        return new StockAdjustmentRequestV1(StockAdjustmentType.ADD, copies, "Yeni nüsxələr");
+    private static StockAdjustmentRequest add(int copies) {
+        return new StockAdjustmentRequest(StockAdjustmentType.ADD, copies, "Yeni nüsxələr");
     }
 
-    private static StockAdjustmentRequestV1 withdraw(int copies) {
-        return new StockAdjustmentRequestV1(StockAdjustmentType.WITHDRAW, copies, "Cildi zədələnib");
+    private static StockAdjustmentRequest withdraw(int copies) {
+        return new StockAdjustmentRequest(StockAdjustmentType.WITHDRAW, copies, "Cildi zədələnib");
     }
 
     @BeforeEach
@@ -90,7 +90,7 @@ class StockAdjustmentServiceTest {
             locked(2, 5);
             when(bookRepository.addCopies(BOOK_ID, 3, 10_000)).thenReturn(1);
 
-            StockAdjustmentResponseV1 response = service.adjust(BOOK_ID, add(3));
+            StockAdjustmentResponse response = service.adjust(BOOK_ID, add(3));
 
             InOrder order = inOrder(bookRepository, adjustmentRepository);
             order.verify(bookRepository).lockById(BOOK_ID);
@@ -154,7 +154,7 @@ class StockAdjustmentServiceTest {
             locked(3, 5);
             when(bookRepository.withdrawCopies(BOOK_ID, 2)).thenReturn(1);
 
-            StockAdjustmentResponseV1 response = service.adjust(BOOK_ID, withdraw(2));
+            StockAdjustmentResponse response = service.adjust(BOOK_ID, withdraw(2));
 
             InOrder order = inOrder(bookRepository, adjustmentRepository);
             order.verify(bookRepository).lockById(BOOK_ID);
@@ -221,8 +221,8 @@ class StockAdjustmentServiceTest {
         locked(3, 5);
         when(bookRepository.withdrawCopies(BOOK_ID, 1)).thenReturn(1);
 
-        StockAdjustmentResponseV1 response = service.adjust(BOOK_ID,
-                new StockAdjustmentRequestV1(StockAdjustmentType.WITHDRAW, 1, "  Cildi zədələnib \t"));
+        StockAdjustmentResponse response = service.adjust(BOOK_ID,
+                new StockAdjustmentRequest(StockAdjustmentType.WITHDRAW, 1, "  Cildi zədələnib \t"));
 
         assertThat(recorded().getReason()).isEqualTo("Cildi zədələnib");
         assertThat(response.reason()).isEqualTo("Cildi zədələnib");
@@ -262,7 +262,7 @@ class StockAdjustmentServiceTest {
                     StockAdjustmentType.ADD, 2, "Yeni", 7, 6, NOW);
             when(adjustmentRepository.findByBookId(BOOK_ID, pageable)).thenReturn(new PageImpl<>(List.of(entry), pageable, 1));
 
-            PageResponse<StockAdjustmentResponseV1> page = service.listForBook(BOOK_ID, pageable);
+            PageResponse<StockAdjustmentResponse> page = service.listForBook(BOOK_ID, pageable);
 
             assertThat(page.content()).singleElement().satisfies(r -> {
                 assertThat(r.bookId()).isEqualTo(BOOK_ID);

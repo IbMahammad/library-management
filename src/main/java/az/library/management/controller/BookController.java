@@ -1,12 +1,12 @@
 package az.library.management.controller;
 
-import az.library.management.model.request.BookCreateRequestV1;
-import az.library.management.model.request.BookUpdateRequestV1;
-import az.library.management.model.request.StockAdjustmentRequestV1;
+import az.library.management.model.request.BookCreateRequest;
+import az.library.management.model.request.BookUpdateRequest;
+import az.library.management.model.request.StockAdjustmentRequest;
 import az.library.management.model.request.TextRules;
-import az.library.management.model.response.BookResponseV1;
+import az.library.management.model.response.BookResponse;
 import az.library.management.model.response.PageResponse;
-import az.library.management.model.response.StockAdjustmentResponseV1;
+import az.library.management.model.response.StockAdjustmentResponse;
 import az.library.management.service.BookService;
 import az.library.management.service.StockAdjustmentService;
 import az.library.management.security.CurrentUser;
@@ -40,22 +40,23 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
-/** HTTP endpoints for books (/api/v1/books): catalogue, search, edits, archive and stock adjustments. */
+/** HTTP endpoints for books (/api/books): catalogue, search, edits, archive and stock adjustments. */
 @Tag(name = "Books", description = "Catalogue, archive and stock")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(path = "/api/v1/books", produces = MediaType.APPLICATION_JSON_VALUE)
-public class BookControllerV1 {
+@RequestMapping(path = "/api/books", produces = MediaType.APPLICATION_JSON_VALUE)
+public class BookController {
 
     private final BookService bookService;
     private final StockAdjustmentService stockService;
 
     @Operation(summary = "Add a book")
     @ApiResponse(responseCode = "201", description = "Created")
+    @ApiResponse(responseCode = "404", description = "AUTHOR_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "BOOK_ISBN_ALREADY_EXISTS")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<BookResponseV1> create(@Valid @RequestBody BookCreateRequestV1 request) {
-        BookResponseV1 created = bookService.create(request);
+    public ResponseEntity<BookResponse> create(@Valid @RequestBody BookCreateRequest request) {
+        BookResponse created = bookService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -64,14 +65,14 @@ public class BookControllerV1 {
     @Operation(summary = "Get a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @GetMapping("/{id}")
-    public BookResponseV1 get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                              @AuthenticationPrincipal Jwt jwt) {
+    public BookResponse get(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                            @AuthenticationPrincipal Jwt jwt) {
         return bookService.get(id, CurrentUser.from(jwt));
     }
 
     @Operation(summary = "List or search books", description = "A MEMBER never sees archived books.")
     @GetMapping
-    public PageResponse<BookResponseV1> list(
+    public PageResponse<BookResponse> list(
             @Parameter(description = "Text in title, author or ISBN (case-insensitive)")
             @RequestParam(name = "q", required = false)
             @Size(max = 100, message = "{validation.size.max}")
@@ -86,26 +87,27 @@ public class BookControllerV1 {
         return bookService.search(q, archived, CurrentUser.from(jwt), Paging.byIdAscending(page, size));
     }
 
-    @Operation(summary = "Edit a book", description = "An omitted or null isbn removes it.")
-    @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
+    @Operation(summary = "Edit a book",
+            description = "Replaces title, authors and isbn; an omitted or null isbn removes it.")
+    @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND, AUTHOR_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "BOOK_ISBN_ALREADY_EXISTS")
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public BookResponseV1 update(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                                 @Valid @RequestBody BookUpdateRequestV1 request) {
+    public BookResponse update(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                               @Valid @RequestBody BookUpdateRequest request) {
         return bookService.update(id, request);
     }
 
     @Operation(summary = "Archive a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @PostMapping("/{id}/archive")
-    public BookResponseV1 archive(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
+    public BookResponse archive(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return bookService.archive(id);
     }
 
     @Operation(summary = "Reactivate a book")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @PostMapping("/{id}/reactivate")
-    public BookResponseV1 reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
+    public BookResponse reactivate(@PathVariable("id") @Positive(message = "{validation.positive}") long id) {
         return bookService.reactivate(id);
     }
 
@@ -123,15 +125,15 @@ public class BookControllerV1 {
     @ApiResponse(responseCode = "409", description = "NOT_ENOUGH_AVAILABLE_COPIES, TOTAL_COPIES_LIMIT_EXCEEDED")
     @PostMapping(path = "/{id}/stock-adjustments", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public StockAdjustmentResponseV1 adjustStock(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
-                                                 @Valid @RequestBody StockAdjustmentRequestV1 request) {
+    public StockAdjustmentResponse adjustStock(@PathVariable("id") @Positive(message = "{validation.positive}") long id,
+                                               @Valid @RequestBody StockAdjustmentRequest request) {
         return stockService.adjust(id, request);
     }
 
     @Operation(summary = "Stock-adjustment history")
     @ApiResponse(responseCode = "404", description = "BOOK_NOT_FOUND")
     @GetMapping("/{id}/stock-adjustments")
-    public PageResponse<StockAdjustmentResponseV1> listStockAdjustments(
+    public PageResponse<StockAdjustmentResponse> listStockAdjustments(
             @PathVariable("id") @Positive(message = "{validation.positive}") long id,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "{validation.min}") @Max(value = Paging.MAX_PAGE, message = "{validation.max}") int page,

@@ -27,6 +27,9 @@ class DatabaseErrorClassificationTest {
             "23503, fk_loan_book,                  BOOK_HAS_HISTORY",
             "23503, fk_book_stock_adjustment_book, BOOK_HAS_HISTORY",
             "23503, fk_loan_member,                MEMBER_HAS_HISTORY",
+            "23505, uq_author_full_name,           AUTHOR_ALREADY_EXISTS",
+            "23503, fk_book_author_author,         AUTHOR_HAS_BOOKS",
+            "23503, fk_book_author_book,           INTERNAL_ERROR",
             "23505, uq_something_else,             INTERNAL_ERROR",
             "23514, ck_book_available_copies_le_total, INTERNAL_ERROR"})
     void integrityViolationsMapByConstraintName(String sqlState, String constraint, ErrorCode expected) {

@@ -2,8 +2,8 @@ package az.library.management.controller;
 
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
-import az.library.management.model.request.LoanCreateRequestV1;
-import az.library.management.model.response.LoanResponseV1;
+import az.library.management.model.request.LoanCreateRequest;
+import az.library.management.model.response.LoanResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.model.enums.LoanStatus;
 import org.junit.jupiter.api.Test;
@@ -32,21 +32,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Web-slice test for LoanControllerV1 (borrow/return validation, status codes, JSON); services are mocked. */
-class LoanControllerV1Test extends WebSliceTestBase {
+/** Web-slice test for LoanController (borrow/return validation, status codes, JSON); services are mocked. */
+class LoanControllerTest extends WebSliceTestBase {
 
-    private static final LoanResponseV1 ACTIVE = new LoanResponseV1(10L, 1L, 2L, LoanStatus.ACTIVE,
+    private static final LoanResponse ACTIVE = new LoanResponse(10L, 1L, 2L, LoanStatus.ACTIVE,
             LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 30), null, false);
-    private static final LoanResponseV1 RETURNED = new LoanResponseV1(10L, 1L, 2L, LoanStatus.RETURNED,
+    private static final LoanResponse RETURNED = new LoanResponse(10L, 1L, 2L, LoanStatus.RETURNED,
             LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 20), false);
 
     @Test
     void borrowReturns201WithLocation() throws Exception {
-        given(loanService.borrow(eq(new LoanCreateRequestV1(1L, 2L)), any())).willReturn(ACTIVE);
+        given(loanService.borrow(eq(new LoanCreateRequest(1L, 2L)), any())).willReturn(ACTIVE);
 
-        mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON).content("{\"bookId\":1,\"memberId\":2}"))
+        mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON).content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", "http://localhost/api/v1/loans/10"))
+                .andExpect(header().string("Location", "http://localhost/api/loans/10"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.borrowDate").value("2026-11-16"))
                 // Present and null (stable shape), not omitted.
@@ -66,7 +66,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     })
     void borrowRejectsMissingOrNonPositiveIds(String spec) throws Exception {
         String[] parts = spec.split("\\|");
-        var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
+        var result = mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
@@ -79,7 +79,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @ValueSource(strings = {"\"id\":5", "\"status\":\"RETURNED\"", "\"borrowDate\":\"2020-01-01\"",
             "\"returnDate\":\"2020-01-01\"", "\"createdAt\":\"2020-01-01T00:00:00Z\""})
     void borrowRejectsServerOwnedFields(String extra) throws Exception {
-        mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2," + extra + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
@@ -89,7 +89,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @Test
     void returnTakesNoBodyAndReturns200() throws Exception {
         given(loanService.returnLoan(eq(10L), any())).willReturn(RETURNED);
-        mvc.perform(post("/api/v1/loans/10/return"))
+        mvc.perform(post("/api/loans/10/return"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RETURNED"))
                 .andExpect(jsonPath("$.returnDate").value("2026-11-20"));
@@ -98,7 +98,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-10", "ten"})
     void returnWithInvalidIdIsInvalidParameter(String id) throws Exception {
-        mvc.perform(post("/api/v1/loans/" + id + "/return"))
+        mvc.perform(post("/api/loans/" + id + "/return"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
@@ -108,14 +108,14 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @Test
     void getLoan() throws Exception {
         given(loanService.get(eq(10L), any())).willReturn(ACTIVE);
-        mvc.perform(get("/api/v1/loans/10")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(10));
+        mvc.perform(get("/api/loans/10")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(10));
     }
 
     @Test
     void listPassesFiltersAndPaging() throws Exception {
         given(loanService.list(eq(2L), eq(LoanStatus.ACTIVE), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(ACTIVE), 1, 5, 6, 2));
 
-        mvc.perform(get("/api/v1/loans").param("memberId", "2").param("status", "ACTIVE")
+        mvc.perform(get("/api/loans").param("memberId", "2").param("status", "ACTIVE")
                         .param("page", "1").param("size", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].status").value("ACTIVE"))
@@ -130,7 +130,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @Test
     void listWithoutFiltersPassesNulls() throws Exception {
         given(loanService.list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
-        mvc.perform(get("/api/v1/loans")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+        mvc.perform(get("/api/loans")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
         verify(loanService).list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any());
     }
 
@@ -140,10 +140,10 @@ class LoanControllerV1Test extends WebSliceTestBase {
         if (value.isEmpty()) {
             // An empty status means "no filter" (Spring converts "" to null for an optional enum).
             given(loanService.list(isNull(), isNull(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
-            mvc.perform(get("/api/v1/loans").param("status", value)).andExpect(status().isOk());
+            mvc.perform(get("/api/loans").param("status", value)).andExpect(status().isOk());
             return;
         }
-        mvc.perform(get("/api/v1/loans").param("status", value))
+        mvc.perform(get("/api/loans").param("status", value))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("status"))
@@ -153,7 +153,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "abc"})
     void invalidMemberIdFilterIsInvalidParameter(String value) throws Exception {
-        mvc.perform(get("/api/v1/loans").param("memberId", value))
+        mvc.perform(get("/api/loans").param("memberId", value))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("memberId"))
@@ -165,7 +165,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     void borrowOfArchivedBookIs409InAzerbaijaniByDefault() throws Exception {
         given(loanService.borrow(any(), any())).willThrow(new ApiException(ErrorCode.BOOK_ARCHIVED));
 
-        var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
+        var result = mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
@@ -175,7 +175,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.type").value("urn:library:error:BOOK_ARCHIVED"))
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.detail").value("Kitab arxivdədir və götürülə bilməz"))
-                .andExpect(jsonPath("$.instance").value("/api/v1/loans"))
+                .andExpect(jsonPath("$.instance").value("/api/loans"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -184,7 +184,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     void borrowOfArchivedBookIsLocalisedInEnglish() throws Exception {
         given(loanService.borrow(any(), any())).willThrow(new ApiException(ErrorCode.BOOK_ARCHIVED));
 
-        mvc.perform(post("/api/v1/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Language", "en"))
@@ -196,7 +196,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
     void borrowByInactiveMemberIs409InBothLanguages() throws Exception {
         given(loanService.borrow(any(), any())).willThrow(new ApiException(ErrorCode.MEMBER_INACTIVE));
 
-        var result = mvc.perform(post("/api/v1/loans").contentType(MediaType.APPLICATION_JSON)
+        var result = mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEMBER_INACTIVE"))
@@ -204,7 +204,7 @@ class LoanControllerV1Test extends WebSliceTestBase {
                 .andReturn();
         assertNoLeak(result);
 
-        mvc.perform(post("/api/v1/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("The member is inactive and cannot borrow books"));

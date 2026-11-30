@@ -9,9 +9,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-/** Request body for {@code POST /api/v1/books/{id}/stock-adjustments}. */
+/** Request body for {@code POST /api/books/{id}/stock-adjustments}. */
 @Schema(name = "StockAdjustmentRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-public record StockAdjustmentRequestV1(
+public record StockAdjustmentRequest(
         @Schema(description = "WITHDRAW takes only copies that are on the shelf", example = "WITHDRAW",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{validation.required}")

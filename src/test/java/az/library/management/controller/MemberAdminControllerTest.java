@@ -2,8 +2,8 @@ package az.library.management.controller;
 
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
-import az.library.management.model.request.MemberUpdateRequestV1;
-import az.library.management.model.response.MemberResponseV1;
+import az.library.management.model.request.MemberUpdateRequest;
+import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,12 +37,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Web-slice test for the member administration endpoints (edit, deactivate, delete, search); services are mocked. */
-class MemberAdminControllerV1Test extends WebSliceTestBase {
+class MemberAdminControllerTest extends WebSliceTestBase {
 
     private static final Instant CREATED = Instant.parse("2026-11-16T08:30:00Z");
-    private static final MemberResponseV1 MEMBER = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az", true,
+    private static final MemberResponse MEMBER = new MemberResponse(7L, "Aysel Məmmədova", "aysel@example.az", true,
             CREATED);
-    private static final MemberResponseV1 INACTIVE = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az", false,
+    private static final MemberResponse INACTIVE = new MemberResponse(7L, "Aysel Məmmədova", "aysel@example.az", false,
             CREATED);
 
     // ------------------------------------------------------------------------------------------ PUT /members/{id}
@@ -51,7 +51,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void updateReturns200WithMemberAndPassesExactRequest() throws Exception {
         given(memberService.update(eq(7L), any())).willReturn(MEMBER);
 
-        mvc.perform(put("/api/v1/members/7").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/members/7").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"Aysel Məmmədova\",\"email\":\"Aysel@Example.az\"}"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -61,7 +61,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
                 .andExpect(jsonPath("$.email").value("aysel@example.az"))
                 .andExpect(jsonPath("$.active").value(true));
 
-        verify(memberService).update(7L, new MemberUpdateRequestV1("Aysel Məmmədova", "Aysel@Example.az"));
+        verify(memberService).update(7L, new MemberUpdateRequest("Aysel Məmmədova", "Aysel@Example.az"));
     }
 
     @ParameterizedTest
@@ -76,7 +76,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     })
     void updateRejectsInvalidFields(String spec) throws Exception {
         String[] parts = spec.split("\\|");
-        MvcResult result = mvc.perform(put("/api/v1/members/7").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
+        MvcResult result = mvc.perform(put("/api/members/7").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -90,7 +90,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ValueSource(strings = {"active", "id", "createdAt", "role"})
     void updateRejectsServerOwnedAndUnknownProperties(String property) throws Exception {
         String value = property.equals("active") ? "false" : "\"x\"";
-        MvcResult result = mvc.perform(put("/api/v1/members/7").contentType(MediaType.APPLICATION_JSON)
+        MvcResult result = mvc.perform(put("/api/members/7").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\",\"" + property + "\":" + value + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
@@ -104,7 +104,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void updateOfUnknownMemberIs404() throws Exception {
         given(memberService.update(eq(9L), any())).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
 
-        MvcResult result = mvc.perform(put("/api/v1/members/9").contentType(MediaType.APPLICATION_JSON)
+        MvcResult result = mvc.perform(put("/api/members/9").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"))
@@ -117,7 +117,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void updateWithTakenEmailIs409() throws Exception {
         given(memberService.update(eq(7L), any())).willThrow(new ApiException(ErrorCode.MEMBER_EMAIL_ALREADY_EXISTS));
 
-        MvcResult result = mvc.perform(put("/api/v1/members/7").contentType(MediaType.APPLICATION_JSON)
+        MvcResult result = mvc.perform(put("/api/members/7").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEMBER_EMAIL_ALREADY_EXISTS"))
@@ -129,7 +129,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "seven"})
     void updateWithInvalidPathIdIsInvalidParameter(String id) throws Exception {
-        mvc.perform(put("/api/v1/members/" + id).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/members/" + id).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
@@ -143,7 +143,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void deactivateReturns200WithInactiveMember() throws Exception {
         given(memberService.deactivate(7L)).willReturn(INACTIVE);
 
-        mvc.perform(post("/api/v1/members/7/deactivate"))
+        mvc.perform(post("/api/members/7/deactivate"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(7))
                 .andExpect(jsonPath("$.active").value(false));
@@ -154,7 +154,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void reactivateReturns200WithActiveMember() throws Exception {
         given(memberService.reactivate(7L)).willReturn(MEMBER);
 
-        mvc.perform(post("/api/v1/members/7/reactivate"))
+        mvc.perform(post("/api/members/7/reactivate"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(true));
         verify(memberService).reactivate(7L);
@@ -166,7 +166,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
         given(memberService.deactivate(9L)).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
         given(memberService.reactivate(9L)).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
 
-        MvcResult result = mvc.perform(post("/api/v1/members/9/" + action))
+        MvcResult result = mvc.perform(post("/api/members/9/" + action))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"))
@@ -177,7 +177,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0/deactivate", "x/deactivate", "-2/reactivate"})
     void deactivateAndReactivateWithInvalidIdAreInvalidParameter(String path) throws Exception {
-        mvc.perform(post("/api/v1/members/" + path))
+        mvc.perform(post("/api/members/" + path))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
@@ -189,7 +189,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void deleteReturns204WithEmptyBody() throws Exception {
-        mvc.perform(delete("/api/v1/members/7"))
+        mvc.perform(delete("/api/members/7"))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         verify(memberService).delete(7L);
@@ -199,7 +199,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void deleteOfMemberWithHistoryIs409InBothLanguages() throws Exception {
         willThrow(new ApiException(ErrorCode.MEMBER_HAS_HISTORY)).given(memberService).delete(7L);
 
-        MvcResult result = mvc.perform(delete("/api/v1/members/7"))
+        MvcResult result = mvc.perform(delete("/api/members/7"))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("MEMBER_HAS_HISTORY"))
@@ -208,7 +208,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
                 .andReturn();
         assertNoLeak(result);
 
-        mvc.perform(delete("/api/v1/members/7").header("Accept-Language", "en"))
+        mvc.perform(delete("/api/members/7").header("Accept-Language", "en"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail")
                         .value("The member has loan history and cannot be deleted. Deactivate the member instead"));
@@ -218,7 +218,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void deleteOfUnknownMemberIs404() throws Exception {
         willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND)).given(memberService).delete(9L);
 
-        mvc.perform(delete("/api/v1/members/9"))
+        mvc.perform(delete("/api/members/9"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
     }
@@ -226,7 +226,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "abc"})
     void deleteWithInvalidIdIsInvalidParameter(String id) throws Exception {
-        mvc.perform(delete("/api/v1/members/" + id))
+        mvc.perform(delete("/api/members/" + id))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
@@ -239,7 +239,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void searchPassesQueryActiveFilterAndIdAscendingPaging() throws Exception {
         given(memberService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(INACTIVE), 0, 10, 1, 1));
 
-        mvc.perform(get("/api/v1/members").param("q", "aysel_").param("active", "false").param("size", "10"))
+        mvc.perform(get("/api/members").param("q", "aysel_").param("active", "false").param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].active").value(false))
                 .andExpect(jsonPath("$.size").value(10));
@@ -255,13 +255,13 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     void searchWithoutFiltersPassesNulls() throws Exception {
         given(memberService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
 
-        mvc.perform(get("/api/v1/members").param("active", "true")).andExpect(status().isOk());
+        mvc.perform(get("/api/members").param("active", "true")).andExpect(status().isOk());
         verify(memberService).search(isNull(), eq(Boolean.TRUE), any());
     }
 
     @Test
     void searchWithTooLongQueryIsInvalidParameter() throws Exception {
-        MvcResult result = mvc.perform(get("/api/v1/members").param("q", "q".repeat(101)))
+        MvcResult result = mvc.perform(get("/api/members").param("q", "q".repeat(101)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("q"))
@@ -274,7 +274,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"a\0b", "tab\there"})
     void searchWithControlCharacterIsInvalidParameter(String q) throws Exception {
-        mvc.perform(get("/api/v1/members").param("q", q))
+        mvc.perform(get("/api/members").param("q", q))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("q"));
@@ -283,7 +283,7 @@ class MemberAdminControllerV1Test extends WebSliceTestBase {
 
     @Test
     void searchWithNonBooleanActiveIsInvalidParameter() throws Exception {
-        MvcResult result = mvc.perform(get("/api/v1/members").param("active", "abc"))
+        MvcResult result = mvc.perform(get("/api/members").param("active", "abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("active"))

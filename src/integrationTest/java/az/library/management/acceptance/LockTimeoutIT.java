@@ -46,7 +46,7 @@ class LockTimeoutIT extends AbstractAcceptanceIT {
 
         try (AppInstance shortTimeout = AppInstance.start("--library.db.lock-timeout=300ms");
              LockBlocker blocker = new LockBlocker(DATABASE).lockMember(member)) {
-            Response response = shortTimeout.api().post("/api/v1/loans",
+            Response response = shortTimeout.api().post("/api/loans",
                     "{\"bookId\":" + book + ",\"memberId\":" + member + "}", "en");
 
             assertProblem(response, 503, "CONCURRENCY_TIMEOUT", "The resource is busy with another operation. Please retry shortly");

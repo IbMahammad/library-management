@@ -7,11 +7,11 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Request body for {@code PUT /api/v1/members/{id}}: replaces the member's details. {@code active} and the other
+ * Request body for {@code PUT /api/members/{id}}: replaces the member's details. {@code active} and the other
  * server-owned fields are not part of it (sending them is 400 MALFORMED_REQUEST). Same rules as on registration.
  */
 @Schema(name = "UpdateMemberRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-public record MemberUpdateRequestV1(
+public record MemberUpdateRequest(
         @Schema(example = "Aysel Məmmədova", maxLength = 255, requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "{validation.notBlank}")
         @Size(max = 255, message = "{validation.size.max}")

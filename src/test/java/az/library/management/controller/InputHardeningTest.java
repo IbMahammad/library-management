@@ -1,6 +1,6 @@
 package az.library.management.controller;
 
-import az.library.management.model.response.BookResponseV1;
+import az.library.management.model.response.BookResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,8 +41,8 @@ class InputHardeningTest extends WebSliceTestBase {
     @ValueSource(strings = {"Bad<BS>u0000Title", "Tab<BS>tTitle", "Lone<BS>ud800Surrogate", "Line<BS>nBreak",
             "Del<BS>u007fChar"})
     void titleWithControlCharactersOrLoneSurrogatesIsRejected(String template) throws Exception {
-        String json = "{\"title\": \"" + jsonEscapes(template) + "\", \"author\": \"A\", \"totalCopies\": 1}";
-        mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON).content(json))
+        String json = "{\"title\": \"" + jsonEscapes(template) + "\", \"authorIds\": [1], \"totalCopies\": 1}";
+        mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("title"));
@@ -50,10 +51,10 @@ class InputHardeningTest extends WebSliceTestBase {
 
     @Test
     void validSurrogatePairsAndAzerbaijaniLettersAreAccepted() throws Exception {
-        when(bookService.create(any())).thenReturn(new BookResponseV1(1L, "t", "a", null, 1, 1, false, Instant.EPOCH));
+        when(bookService.create(any())).thenReturn(new BookResponse(1L, "t", List.of(), null, 1, 1, false, Instant.EPOCH));
         String json = "{\"title\": \"Əli və Nino " + jsonEscapes("<BS>ud83d<BS>udcda")
-                + "\", \"author\": \"Qurban Səid\", \"totalCopies\": 1}";
-        mvc.perform(post("/api/v1/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                + "\", \"authorIds\": [1], \"totalCopies\": 1}";
+        mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isCreated());
     }
 
@@ -61,7 +62,7 @@ class InputHardeningTest extends WebSliceTestBase {
     @ValueSource(strings = {"Nul<BS>u0000Name", "Lone<BS>udc00Name"})
     void memberNameWithInvalidCharactersIsRejected(String template) throws Exception {
         String json = "{\"fullName\": \"" + jsonEscapes(template) + "\", \"email\": \"a@b.az\"}";
-        mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON).content(json))
+        mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("fullName"));
@@ -73,7 +74,7 @@ class InputHardeningTest extends WebSliceTestBase {
             "a@b"})
     void nonAsciiOrMalformedEmailIsRejected(String template) throws Exception {
         String json = "{\"fullName\": \"A\", \"email\": \"" + jsonEscapes(template) + "\"}";
-        mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON).content(json))
+        mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         verify(memberService, never()).create(any());
@@ -82,7 +83,7 @@ class InputHardeningTest extends WebSliceTestBase {
     @Test
     void unhandledSpringClientErrorKeepsItsStatusInsteadOfBecoming500() throws Exception {
         when(bookService.get(anyLong(), any())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
-        mvc.perform(get("/api/v1/books/5"))
+        mvc.perform(get("/api/books/5"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }

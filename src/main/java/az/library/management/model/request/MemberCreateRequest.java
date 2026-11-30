@@ -7,11 +7,11 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Request body for {@code POST /api/v1/members}. {@code id} and {@code createdAt} are server-owned; unknown
+ * Request body for {@code POST /api/members}. {@code id} and {@code createdAt} are server-owned; unknown
  * properties are rejected with 400 MALFORMED_REQUEST. Email uniqueness is case-insensitive.
  */
 @Schema(name = "CreateMemberRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-public record MemberCreateRequestV1(
+public record MemberCreateRequest(
         @Schema(example = "Aysel Məmmədova", maxLength = 255,
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "{validation.notBlank}")

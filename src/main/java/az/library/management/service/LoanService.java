@@ -7,8 +7,8 @@ import az.library.management.model.entity.LoanEntity;
 import az.library.management.model.enums.LoanStatus;
 import az.library.management.model.projection.BookLockView;
 import az.library.management.model.projection.LoanLockView;
-import az.library.management.model.request.LoanCreateRequestV1;
-import az.library.management.model.response.LoanResponseV1;
+import az.library.management.model.request.LoanCreateRequest;
+import az.library.management.model.response.LoanResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
@@ -41,7 +41,7 @@ public class LoanService {
 
     // READ COMMITTED is required: step 4 must see loans committed while we waited for the member lock.
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponseV1 borrow(LoanCreateRequestV1 request, CurrentUser user) {
+    public LoanResponse borrow(LoanCreateRequest request, CurrentUser user) {
         long memberId = request.memberId();
         long bookId = request.bookId();
         // A member borrows only for themselves; a librarian for anyone.
@@ -86,7 +86,7 @@ public class LoanService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponseV1 returnLoan(long loanId, CurrentUser user) {
+    public LoanResponse returnLoan(long loanId, CurrentUser user) {
         // 1. Lock the loan: a concurrent second return waits here and then sees RETURNED.
         LoanLockView loan = loanRepository.lockById(loanId)
                 .orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
@@ -110,7 +110,7 @@ public class LoanService {
     }
 
     @Transactional(readOnly = true)
-    public LoanResponseV1 get(long id, CurrentUser user) {
+    public LoanResponse get(long id, CurrentUser user) {
         LoanEntity loan = loanRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
         if (!user.mayActFor(loan.getMember().getId())) {
             throw new ApiException(ErrorCode.FORBIDDEN);
@@ -123,8 +123,8 @@ public class LoanService {
      * {@code overdue = true} keeps only ACTIVE loans whose due date has passed.
      */
     @Transactional(readOnly = true)
-    public PageResponse<LoanResponseV1> list(Long memberId, LoanStatus status, boolean overdue, CurrentUser user,
-                                             Pageable pageable) {
+    public PageResponse<LoanResponse> list(Long memberId, LoanStatus status, boolean overdue, CurrentUser user,
+                                           Pageable pageable) {
         if (!user.isLibrarian()) {
             if (memberId != null && !memberId.equals(user.memberId())) {
                 throw new ApiException(ErrorCode.FORBIDDEN);
@@ -141,9 +141,9 @@ public class LoanService {
     }
 
     /** {@code overdue} is computed for today in the business zone, so it is never stale in the database. */
-    LoanResponseV1 toResponse(LoanEntity loan) {
+    LoanResponse toResponse(LoanEntity loan) {
         boolean overdue = loan.getStatus() == LoanStatus.ACTIVE && businessDate(clock.instant()).isAfter(loan.getDueDate());
-        return new LoanResponseV1(loan.getId(), loan.getBook().getId(), loan.getMember().getId(), loan.getStatus(),
+        return new LoanResponse(loan.getId(), loan.getBook().getId(), loan.getMember().getId(), loan.getStatus(),
                 loan.getBorrowDate(), loan.getDueDate(), loan.getReturnDate(), overdue);
     }
 }

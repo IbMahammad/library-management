@@ -49,13 +49,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "raw": "{{baseUrl}}/api/auth/login",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "auth",
                 "login"
               ]
@@ -95,13 +94,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "raw": "{{baseUrl}}/api/auth/login",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "auth",
                 "login"
               ]
@@ -137,13 +135,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/me",
+              "raw": "{{baseUrl}}/api/members/me",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "me"
               ]
@@ -191,13 +188,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "raw": "{{baseUrl}}/api/auth/login",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "auth",
                 "login"
               ]
@@ -243,13 +239,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "raw": "{{baseUrl}}/api/auth/login",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "auth",
                 "login"
               ]
@@ -291,13 +286,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             }
@@ -323,13 +317,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books?q=nino",
+              "raw": "{{baseUrl}}/api/books?q=nino",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ],
               "query": [
@@ -357,7 +350,12 @@
                   "    pm.expect(book.availableCopies).to.eql(2);",
                   "    pm.expect(book.archived).to.be.false;",
                   "});",
-                  "pm.test(\"Location header\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/v1/books/\" + book.id));",
+                  "pm.test(\"two authors, ordered by id\", () => {",
+                  "    pm.expect(book.authors.map(a => a.id)).to.eql([1, 2]);",
+                  "    pm.expect(book.authors[0].fullName).to.eql(\"Qurban Səid\");",
+                  "    pm.expect(book).to.not.have.property(\"author\");",
+                  "});",
+                  "pm.test(\"Location header\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/books/\" + book.id));",
                   "pm.environment.set(\"newBookId\", book.id);"
                 ]
               }
@@ -372,19 +370,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Postman kitabı {{$timestamp}}\",\n  \"author\": \"Test Müəllif\",\n  \"totalCopies\": 2\n}"
+              "raw": "{\n  \"title\": \"Postman kitabı {{$timestamp}}\",\n  \"authorIds\": [2, 1],\n  \"totalCopies\": 2\n}"
             }
           }
         },
@@ -407,13 +404,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}"
               ]
@@ -433,6 +429,9 @@
                   "pm.test(\"title changed, stock unchanged\", () => {",
                   "    pm.expect(pm.response.json().title).to.include(\"redaktə\");",
                   "    pm.expect(pm.response.json().totalCopies).to.eql(2);",
+                  "});",
+                  "pm.test(\"authors replaced, not added to\", () => {",
+                  "    pm.expect(pm.response.json().authors.map(a => a.id)).to.eql([4]);",
                   "});"
                 ]
               }
@@ -447,20 +446,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Postman kitabı redaktə {{$timestamp}}\",\n  \"author\": \"Test Müəllif\"\n}"
+              "raw": "{\n  \"title\": \"Postman kitabı redaktə {{$timestamp}}\",\n  \"authorIds\": [4]\n}"
             }
           }
         },
@@ -492,13 +490,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}/stock-adjustments",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}/stock-adjustments",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}",
                 "stock-adjustments"
@@ -529,13 +526,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}/stock-adjustments",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}/stock-adjustments",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}",
                 "stock-adjustments"
@@ -562,13 +558,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}/archive",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}/archive",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}",
                 "archive"
@@ -595,13 +590,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{newBookId}}/reactivate",
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}/reactivate",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{newBookId}}",
                 "reactivate"
@@ -633,19 +627,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Səhvən əlavə edilmiş {{$timestamp}}\",\n  \"author\": \"X\",\n  \"totalCopies\": 1\n}"
+              "raw": "{\n  \"title\": \"Səhvən əlavə edilmiş {{$timestamp}}\",\n  \"authorIds\": [1],\n  \"totalCopies\": 1\n}"
             }
           }
         },
@@ -666,13 +659,12 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{bookToDeleteId}}",
+              "raw": "{{baseUrl}}/api/books/{{bookToDeleteId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{bookToDeleteId}}"
               ]
@@ -704,13 +696,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/{{bookToDeleteId}}",
+              "raw": "{{baseUrl}}/api/books/{{bookToDeleteId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "{{bookToDeleteId}}"
               ]
@@ -741,13 +732,12 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/1",
+              "raw": "{{baseUrl}}/api/books/1",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "1"
               ]
@@ -784,19 +774,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Dublikat\",\n  \"author\": \"X\",\n  \"isbn\": \"978-9952-34-123-4\",\n  \"totalCopies\": 1\n}"
+              "raw": "{\n  \"title\": \"Dublikat\",\n  \"authorIds\": [1],\n  \"isbn\": \"978-9952-34-123-4\",\n  \"totalCopies\": 1\n}"
             }
           }
         },
@@ -831,19 +820,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"X\",\n  \"author\": \"Y\",\n  \"totalCopies\": 1,\n  \"availableCopies\": 1\n}"
+              "raw": "{\n  \"title\": \"X\",\n  \"authorIds\": [1],\n  \"totalCopies\": 1,\n  \"availableCopies\": 1\n}"
             }
           }
         },
@@ -870,13 +858,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books?archived=true",
+              "raw": "{{baseUrl}}/api/books?archived=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ],
               "query": [
@@ -922,13 +909,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members",
+              "raw": "{{baseUrl}}/api/members",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members"
               ]
             }
@@ -954,13 +940,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members?q=aysel",
+              "raw": "{{baseUrl}}/api/members?q=aysel",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members"
               ],
               "query": [
@@ -1001,13 +986,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members",
+              "raw": "{{baseUrl}}/api/members",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members"
               ]
             },
@@ -1041,13 +1025,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}",
+              "raw": "{{baseUrl}}/api/members/{{newMemberId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "{{newMemberId}}"
               ]
@@ -1088,13 +1071,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members",
+              "raw": "{{baseUrl}}/api/members",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members"
               ]
             },
@@ -1123,13 +1105,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}/deactivate",
+              "raw": "{{baseUrl}}/api/members/{{newMemberId}}/deactivate",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "{{newMemberId}}",
                 "deactivate"
@@ -1156,13 +1137,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}/reactivate",
+              "raw": "{{baseUrl}}/api/members/{{newMemberId}}/reactivate",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "{{newMemberId}}",
                 "reactivate"
@@ -1187,13 +1167,12 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}",
+              "raw": "{{baseUrl}}/api/members/{{newMemberId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "{{newMemberId}}"
               ]
@@ -1224,13 +1203,12 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/2",
+              "raw": "{{baseUrl}}/api/members/2",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "2"
               ]
@@ -1275,13 +1253,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1324,13 +1301,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1369,13 +1345,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans/{{memberLoanId}}/return",
+              "raw": "{{baseUrl}}/api/loans/{{memberLoanId}}/return",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans",
                 "{{memberLoanId}}",
                 "return"
@@ -1418,13 +1393,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans/{{memberLoanId}}/return",
+              "raw": "{{baseUrl}}/api/loans/{{memberLoanId}}/return",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans",
                 "{{memberLoanId}}",
                 "return"
@@ -1467,13 +1441,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1502,13 +1475,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans/{{librarianLoanId}}/return",
+              "raw": "{{baseUrl}}/api/loans/{{librarianLoanId}}/return",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans",
                 "{{librarianLoanId}}",
                 "return"
@@ -1546,13 +1518,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1596,13 +1567,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1642,13 +1612,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1688,13 +1657,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1734,13 +1702,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -1773,13 +1740,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans?overdue=true",
+              "raw": "{{baseUrl}}/api/loans?overdue=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ],
               "query": [
@@ -1822,13 +1788,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
@@ -1861,13 +1826,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
@@ -1913,19 +1877,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books",
+              "raw": "{{baseUrl}}/api/books",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"X\",\n  \"author\": \"Y\",\n  \"totalCopies\": 1\n}"
+              "raw": "{\n  \"title\": \"X\",\n  \"authorIds\": [1],\n  \"totalCopies\": 1\n}"
             },
             "auth": {
               "type": "bearer",
@@ -1963,13 +1926,12 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/4",
+              "raw": "{{baseUrl}}/api/members/4",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "4"
               ]
@@ -2015,13 +1977,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans",
+              "raw": "{{baseUrl}}/api/loans",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ]
             },
@@ -2065,13 +2026,12 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans/1/return",
+              "raw": "{{baseUrl}}/api/loans/1/return",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans",
                 "1",
                 "return"
@@ -2113,13 +2073,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/loans?memberId=2",
+              "raw": "{{baseUrl}}/api/loans?memberId=2",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "loans"
               ],
               "query": [
@@ -2165,13 +2124,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/books/4",
+              "raw": "{{baseUrl}}/api/books/4",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "books",
                 "4"
               ]
@@ -2212,13 +2170,12 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/members/me",
+              "raw": "{{baseUrl}}/api/members/me",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
                 "members",
                 "me"
               ]

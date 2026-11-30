@@ -3,14 +3,15 @@ package az.library.management.service;
 import az.library.management.config.LibraryProperties;
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
+import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.entity.BookEntity;
 import az.library.management.model.entity.LoanEntity;
 import az.library.management.model.entity.MemberEntity;
 import az.library.management.model.enums.LoanStatus;
 import az.library.management.model.projection.BookLockView;
 import az.library.management.model.projection.LoanLockView;
-import az.library.management.model.request.LoanCreateRequestV1;
-import az.library.management.model.response.LoanResponseV1;
+import az.library.management.model.request.LoanCreateRequest;
+import az.library.management.model.response.LoanResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
@@ -30,6 +31,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,7 +66,7 @@ class LoanServiceTest {
         // The clock runs in UTC on purpose: the service must convert to the business zone itself.
         service = new LoanService(loanRepository, bookRepository, memberRepository,
                 new LibraryProperties(ZoneId.of("Asia/Baku"), 3, 14), Clock.fixed(LATE_EVENING_UTC, ZoneOffset.UTC));
-        when(bookRepository.getReferenceById(BOOK_ID)).thenReturn(entity(new BookEntity("T", "A", null, 1, Instant.EPOCH), BOOK_ID));
+        when(bookRepository.getReferenceById(BOOK_ID)).thenReturn(entity(new BookEntity("T", Set.of(new AuthorEntity("A", Instant.EPOCH)), null, 1, Instant.EPOCH), BOOK_ID));
         when(memberRepository.getReferenceById(MEMBER_ID)).thenReturn(entity(new MemberEntity("M", "m@x.az", Instant.EPOCH), MEMBER_ID));
     }
 
@@ -87,7 +89,7 @@ class LoanServiceTest {
 
     private ErrorCode borrowError() {
         try {
-            service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN);
+            service.borrow(new LoanCreateRequest(BOOK_ID, MEMBER_ID), LIBRARIAN);
         } catch (ApiException e) {
             return e.getErrorCode();
         }
@@ -129,7 +131,7 @@ class LoanServiceTest {
         when(bookRepository.decrementAvailableCopies(BOOK_ID)).thenReturn(1);
         when(loanRepository.saveAndFlush(any())).thenAnswer(inv -> entity(inv.getArgument(0, LoanEntity.class), LOAN_ID));
 
-        LoanResponseV1 loan = service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN);
+        LoanResponse loan = service.borrow(new LoanCreateRequest(BOOK_ID, MEMBER_ID), LIBRARIAN);
 
         InOrder order = inOrder(memberRepository, bookRepository, loanRepository);
         order.verify(memberRepository).lockById(MEMBER_ID);
@@ -137,7 +139,7 @@ class LoanServiceTest {
         order.verify(loanRepository).countActiveLoans(MEMBER_ID);
         order.verify(bookRepository).decrementAvailableCopies(BOOK_ID);
         order.verify(loanRepository).saveAndFlush(any());
-        assertThat(loan).isEqualTo(new LoanResponseV1(LOAN_ID, BOOK_ID, MEMBER_ID, LoanStatus.ACTIVE,
+        assertThat(loan).isEqualTo(new LoanResponse(LOAN_ID, BOOK_ID, MEMBER_ID, LoanStatus.ACTIVE,
                 LocalDate.of(2026, 11, 17), LocalDate.of(2026, 12, 1), null, false));
     }
 
@@ -147,7 +149,7 @@ class LoanServiceTest {
         book(1, false);
         when(bookRepository.decrementAvailableCopies(BOOK_ID)).thenReturn(0);
 
-        assertThatThrownBy(() -> service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), LIBRARIAN))
+        assertThatThrownBy(() -> service.borrow(new LoanCreateRequest(BOOK_ID, MEMBER_ID), LIBRARIAN))
                 .isInstanceOf(IllegalStateException.class);
         verify(loanRepository, never()).saveAndFlush(any());
     }
@@ -196,7 +198,7 @@ class LoanServiceTest {
 
     @Test
     void aMemberMayBorrowReturnAndReadOnlyForThemselves() {
-        assertThatThrownBy(() -> service.borrow(new LoanCreateRequestV1(BOOK_ID, MEMBER_ID), OTHER_MEMBER))
+        assertThatThrownBy(() -> service.borrow(new LoanCreateRequest(BOOK_ID, MEMBER_ID), OTHER_MEMBER))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(memberRepository, never()).lockById(anyLong());
 

@@ -1,7 +1,7 @@
 package az.library.management.controller;
 
-import az.library.management.model.request.MemberCreateRequestV1;
-import az.library.management.model.response.MemberResponseV1;
+import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,20 +23,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Web-slice test for MemberControllerV1 (validation, status codes, JSON); services are mocked. */
-class MemberControllerV1Test extends WebSliceTestBase {
+/** Web-slice test for MemberController (validation, status codes, JSON); services are mocked. */
+class MemberControllerTest extends WebSliceTestBase {
 
-    private static final MemberResponseV1 MEMBER = new MemberResponseV1(7L, "Aysel Məmmədova", "aysel@example.az", true,
+    private static final MemberResponse MEMBER = new MemberResponse(7L, "Aysel Məmmədova", "aysel@example.az", true,
             Instant.parse("2026-11-16T08:30:00Z"));
 
     @Test
     void createReturns201WithLocation() throws Exception {
-        given(memberService.create(new MemberCreateRequestV1("Aysel Məmmədova", "Aysel@Example.az"))).willReturn(MEMBER);
+        given(memberService.create(new MemberCreateRequest("Aysel Məmmədova", "Aysel@Example.az"))).willReturn(MEMBER);
 
-        mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"Aysel Məmmədova\",\"email\":\"Aysel@Example.az\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", "http://localhost/api/v1/members/7"))
+                .andExpect(header().string("Location", "http://localhost/api/members/7"))
                 .andExpect(jsonPath("$.id").value(7))
                 .andExpect(jsonPath("$.fullName").value("Aysel Məmmədova"))
                 .andExpect(jsonPath("$.email").value("aysel@example.az"));
@@ -55,7 +55,7 @@ class MemberControllerV1Test extends WebSliceTestBase {
     })
     void createRejectsInvalidFields(String spec) throws Exception {
         String[] parts = spec.split("\\|");
-        var result = mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
+        var result = mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
@@ -67,7 +67,7 @@ class MemberControllerV1Test extends WebSliceTestBase {
     @Test
     void oversizedFieldsAreRejected() throws Exception {
         String email = "a".repeat(250) + "@b.az"; // 255 > 254
-        mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"" + "n".repeat(256) + "\",\"email\":\"" + email + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -78,7 +78,7 @@ class MemberControllerV1Test extends WebSliceTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"id", "createdAt", "role"})
     void serverOwnedAndUnknownPropertiesAreRejected(String property) throws Exception {
-        mvc.perform(post("/api/v1/members").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/members").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"A\",\"email\":\"a@b.az\",\"" + property + "\":\"x\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
@@ -91,14 +91,14 @@ class MemberControllerV1Test extends WebSliceTestBase {
         given(memberService.get(7L)).willReturn(MEMBER);
         given(memberService.search(any(), any(), any())).willReturn(new PageResponse<>(List.of(MEMBER), 0, 20, 1, 1));
 
-        mvc.perform(get("/api/v1/members/7")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(7));
-        mvc.perform(get("/api/v1/members")).andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(7));
+        mvc.perform(get("/api/members/7")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(7));
+        mvc.perform(get("/api/members")).andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(7));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"0", "-3", "seven"})
     void invalidPathIdIsInvalidParameter(String id) throws Exception {
-        mvc.perform(get("/api/v1/members/" + id))
+        mvc.perform(get("/api/members/" + id))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
@@ -107,7 +107,7 @@ class MemberControllerV1Test extends WebSliceTestBase {
 
     @Test
     void invalidPageSizeIsInvalidParameter() throws Exception {
-        mvc.perform(get("/api/v1/members").param("size", "101"))
+        mvc.perform(get("/api/members").param("size", "101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("size"))

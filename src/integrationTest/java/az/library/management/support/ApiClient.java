@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -62,79 +63,95 @@ public final class ApiClient {
 
     // ------------------------------------------------------------------------------------------ domain shortcuts
 
-    public Response createBook(String title, int totalCopies) {
-        return post("/api/v1/books", json("title", title, "author", "Test Author", "totalCopies", totalCopies));
+    public Response createBook(String title, int totalCopies, long authorId) {
+        return post("/api/books", json("title", title, "authorIds", List.of(authorId), "totalCopies", totalCopies));
+    }
+
+    public Response createAuthor(String fullName) {
+        return post("/api/authors", json("fullName", fullName));
+    }
+
+    public Response getAuthor(long id) {
+        return get("/api/authors/" + id);
+    }
+
+    public Response renameAuthor(long id, String fullName) {
+        return put("/api/authors/" + id, json("fullName", fullName));
+    }
+
+    public Response deleteAuthor(long id) {
+        return delete("/api/authors/" + id, null);
     }
 
     public Response createMember(String fullName, String email) {
-        return post("/api/v1/members", json("fullName", fullName, "email", email));
+        return post("/api/members", json("fullName", fullName, "email", email));
     }
 
     public Response borrow(long bookId, long memberId) {
-        return post("/api/v1/loans", json("bookId", bookId, "memberId", memberId));
+        return post("/api/loans", json("bookId", bookId, "memberId", memberId));
     }
 
     public Response returnLoan(long loanId) {
-        return send(request("/api/v1/loans/" + loanId + "/return", null).POST(HttpRequest.BodyPublishers.noBody()));
+        return send(request("/api/loans/" + loanId + "/return", null).POST(HttpRequest.BodyPublishers.noBody()));
     }
 
     public Response getBook(long id) {
-        return get("/api/v1/books/" + id);
+        return get("/api/books/" + id);
     }
 
     public Response getLoan(long id) {
-        return get("/api/v1/loans/" + id);
+        return get("/api/loans/" + id);
     }
 
     public Response getMember(long id) {
-        return get("/api/v1/members/" + id);
+        return get("/api/members/" + id);
     }
 
     // ------------------------------------------------------------------------------------------ administration
 
     /** PUT /books/{id}; a null {@code isbn} is omitted from the body (which removes the ISBN). */
-    public Response updateBook(long id, String title, String author, String isbn) {
-        String body = isbn == null ? json("title", title, "author", author)
-                : json("title", title, "author", author, "isbn", isbn);
-        return put("/api/v1/books/" + id, body);
+    public Response updateBook(long id, String title, List<Long> authorIds, String isbn) {
+        String body = isbn == null ? json("title", title, "authorIds", authorIds)
+                : json("title", title, "authorIds", authorIds, "isbn", isbn);
+        return put("/api/books/" + id, body);
     }
 
     public Response archiveBook(long id) {
-        return postNoBody("/api/v1/books/" + id + "/archive");
+        return postNoBody("/api/books/" + id + "/archive");
     }
 
     public Response reactivateBook(long id) {
-        return postNoBody("/api/v1/books/" + id + "/reactivate");
+        return postNoBody("/api/books/" + id + "/reactivate");
     }
 
     public Response deleteBook(long id) {
-        return delete("/api/v1/books/" + id, null);
+        return delete("/api/books/" + id, null);
     }
 
     /** POST /books/{id}/stock-adjustments; {@code type} is ADD or WITHDRAW. */
     public Response adjustStock(long bookId, String type, int copies, String reason) {
-        return post("/api/v1/books/" + bookId + "/stock-adjustments",
+        return post("/api/books/" + bookId + "/stock-adjustments",
                 json("type", type, "copies", copies, "reason", reason));
     }
 
     public Response stockAdjustments(long bookId) {
-        return get("/api/v1/books/" + bookId + "/stock-adjustments");
+        return get("/api/books/" + bookId + "/stock-adjustments");
     }
 
     public Response updateMember(long id, String fullName, String email) {
-        return put("/api/v1/members/" + id, json("fullName", fullName, "email", email));
+        return put("/api/members/" + id, json("fullName", fullName, "email", email));
     }
 
     public Response deactivateMember(long id) {
-        return postNoBody("/api/v1/members/" + id + "/deactivate");
+        return postNoBody("/api/members/" + id + "/deactivate");
     }
 
     public Response reactivateMember(long id) {
-        return postNoBody("/api/v1/members/" + id + "/reactivate");
+        return postNoBody("/api/members/" + id + "/reactivate");
     }
 
     public Response deleteMember(long id) {
-        return delete("/api/v1/members/" + id, null);
+        return delete("/api/members/" + id, null);
     }
 
     // ------------------------------------------------------------------------------------------ raw HTTP
@@ -199,7 +216,7 @@ public final class ApiClient {
         return builder;
     }
 
-    /** Builds a JSON object from alternating name/value pairs (values: String, Number, Boolean, null). */
+    /** Builds a JSON object from alternating name/value pairs (values: String, Number, Boolean, List, null). */
     public static String json(Object... namesAndValues) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i < namesAndValues.length; i += 2) {

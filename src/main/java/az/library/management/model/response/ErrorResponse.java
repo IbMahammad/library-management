@@ -33,7 +33,7 @@ public record ErrorResponse(
         @Schema(description = "Localised, human-readable explanation (Accept-Language: az (default) or en)",
                 example = "Kitab hal-hazırda mövcud deyil", requiredMode = Schema.RequiredMode.REQUIRED)
         String detail,
-        @Schema(description = "Request path that produced the problem", example = "/api/v1/loans",
+        @Schema(description = "Request path that produced the problem", example = "/api/loans",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         String instance,
         @Schema(description = "Stable machine-readable error code", example = "BOOK_UNAVAILABLE",

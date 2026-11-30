@@ -2,7 +2,9 @@ databaseChangeLog:
   - changeSet:
       id: 001-create-book
       author: library
-      comment: Book catalogue. Stock changes only through guarded relative UPDATEs (see BookRepository).
+      comment: >-
+        Book catalogue. Stock changes only through guarded relative UPDATEs (see BookRepository). Authors live in
+        their own table and are linked through book_author (007-author.yaml).
       changes:
         - createTable:
             tableName: book
@@ -10,7 +12,6 @@ databaseChangeLog:
               - column: { name: id, type: bigint, autoIncrement: true, generationType: ALWAYS,
                           constraints: { primaryKey: true, primaryKeyName: pk_book } }
               - column: { name: title, type: varchar(255), constraints: { nullable: false } }
-              - column: { name: author, type: varchar(255), constraints: { nullable: false } }
               # NULLs are distinct in a unique constraint, so any number of books may have no ISBN.
               - column: { name: isbn, type: varchar(17), constraints: { unique: true, uniqueConstraintName: uq_book_isbn } }
               - column: { name: total_copies, type: integer, constraints: { nullable: false } }
