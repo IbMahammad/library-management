@@ -2,6 +2,8 @@ package az.library.management.controller;
 
 import az.library.management.config.LocaleConfig;
 import az.library.management.config.OpenApiConfig;
+import az.library.management.config.TimeConfig;
+import az.library.management.config.WebConfig;
 import az.library.management.security.SecurityConfig;
 import az.library.management.security.SecurityProblemHandler;
 import az.library.management.service.AuthService;
@@ -11,6 +13,7 @@ import az.library.management.service.MemberService;
 import az.library.management.service.StockAdjustmentService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
+import org.springdoc.core.configuration.SpringDocPageableConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.core.properties.SwaggerUiConfigProperties;
 import org.springdoc.core.properties.SwaggerUiOAuthProperties;
@@ -24,7 +27,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,15 +45,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Renders the real OpenAPI document and Swagger UI redirect inside a web slice (springdoc auto-config imported). */
 @WebMvcTest(controllers = {BookController.class, MemberController.class, LoanController.class, AuthController.class})
-@Import({LocaleConfig.class, OpenApiConfig.class, SecurityConfig.class, SecurityProblemHandler.class})
+@Import({LocaleConfig.class, WebConfig.class, TimeConfig.class, OpenApiConfig.class, SecurityConfig.class,
+        SecurityProblemHandler.class})
 @TestPropertySource(properties = "library.security.jwt-secret=web-slice-test-secret-0123456789-abcdefghij")
 @ImportAutoConfiguration({SpringDocConfiguration.class, SpringDocConfigProperties.class,
-        SpringDocWebMvcConfiguration.class, SwaggerConfig.class, SwaggerUiConfigProperties.class,
-        SwaggerUiOAuthProperties.class})
+        SpringDocPageableConfiguration.class, SpringDocWebMvcConfiguration.class, SwaggerConfig.class,
+        SwaggerUiConfigProperties.class, SwaggerUiOAuthProperties.class})
 class OpenApiDocumentTest {
-
-    private static final String PROBLEM_JSON = "application/problem+json";
-    private static final String PROBLEM_REF = "#/components/schemas/Problem";
 
     private static final List<String> ENDPOINTS = List.of(
             "POST /api/auth/login",
@@ -62,19 +62,6 @@ class OpenApiDocumentTest {
             "PUT /api/members/{id}", "DELETE /api/members/{id}", "POST /api/members/{id}/deactivate",
             "POST /api/members/{id}/reactivate",
             "POST /api/loans", "GET /api/loans", "GET /api/loans/{id}", "POST /api/loans/{id}/return");
-
-    /** Every business conflict code, on the operation that can return it. */
-    private static final Map<String, List<String>> CONFLICTS = Map.of(
-            "POST /api/loans", List.of("MEMBER_INACTIVE", "BOOK_ARCHIVED", "BOOK_UNAVAILABLE", "LOAN_LIMIT_REACHED"),
-            "POST /api/loans/{id}/return", List.of("LOAN_ALREADY_RETURNED"),
-            "POST /api/books", List.of("BOOK_ISBN_ALREADY_EXISTS"),
-            "PUT /api/books/{id}", List.of("BOOK_ISBN_ALREADY_EXISTS"),
-            "DELETE /api/books/{id}", List.of("BOOK_HAS_HISTORY"),
-            "POST /api/books/{id}/stock-adjustments",
-            List.of("NOT_ENOUGH_AVAILABLE_COPIES", "TOTAL_COPIES_LIMIT_EXCEEDED"),
-            "POST /api/members", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
-            "PUT /api/members/{id}", List.of("MEMBER_EMAIL_ALREADY_EXISTS"),
-            "DELETE /api/members/{id}", List.of("MEMBER_HAS_HISTORY"));
 
     @Autowired
     private MockMvc mvc;
@@ -107,15 +94,8 @@ class OpenApiDocumentTest {
                 // ...and lifted on login (no lock icon)
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isArray())
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isEmpty())
-                .andExpect(jsonPath("$.paths['/api/books'].post.security").doesNotExist())
-                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].description")
-                        .value("TOO_MANY_ATTEMPTS"))
-                // Problem schema for error bodies; request bodies reject unknown properties
-                .andExpect(jsonPath("$.components.schemas.Problem.properties.code").exists())
-                .andExpect(jsonPath("$.components.schemas.FieldViolation.properties.field").exists())
+                // Request bodies reject unknown properties
                 .andExpect(jsonPath("$.components.schemas.CreateBookRequest.additionalProperties").value(false))
-                .andExpect(jsonPath("$.components.schemas.UpdateBookRequest.additionalProperties").value(false))
-                .andExpect(jsonPath("$.components.schemas.StockAdjustmentRequest.additionalProperties").value(false))
                 .andExpect(jsonPath("$.components.schemas.UpdateMemberRequest.additionalProperties").value(false))
                 .andReturn();
 
@@ -123,66 +103,33 @@ class OpenApiDocumentTest {
                 .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
         Map<String, JsonNode> operations = new HashMap<>();
         for (Map.Entry<String, JsonNode> path : doc.get("paths").properties()) {
-            for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
-                operations.put(op.getKey().toUpperCase() + " " + path.getKey(), op.getValue());
+            for (Map.Entry<String, JsonNode> operation : path.getValue().properties()) {
+                operations.put(operation.getKey().toUpperCase() + " " + path.getKey(), operation.getValue());
             }
         }
 
         // Every endpoint is present, grouped under a tag and with a summary.
         assertThat(operations.keySet()).containsExactlyInAnyOrderElementsOf(ENDPOINTS);
-        operations.forEach((label, op) -> {
-            assertThat(op.path("summary").asString()).as(label + " summary").isNotBlank();
-            assertThat(op.path("tags").size()).as(label + " tags").isEqualTo(1);
-        });
+        for (Map.Entry<String, JsonNode> entry : operations.entrySet()) {
+            assertThat(entry.getValue().path("summary").asString()).as(entry.getKey() + " summary").isNotBlank();
+            assertThat(entry.getValue().path("tags").size()).as(entry.getKey() + " tags").isEqualTo(1);
+            // CurrentUser comes from the token, so it must never show up as a request parameter.
+            assertThat(parameterNames(entry.getValue())).as(entry.getKey() + " parameters").doesNotContain("user");
+        }
 
-        // Every operation documents exactly one success status, with a JSON body unless it is a 204.
-        Map<String, String> nonDefaultSuccess = Map.of("POST /api/books", "201", "POST /api/members", "201",
-                "POST /api/loans", "201", "POST /api/books/{id}/stock-adjustments", "201",
-                "DELETE /api/books/{id}", "204", "DELETE /api/members/{id}", "204");
-        operations.forEach((label, op) -> {
-            String expected = nonDefaultSuccess.getOrDefault(label, "200");
-            List<String> success = op.get("responses").propertyNames().stream().filter(c -> c.startsWith("2")).toList();
-            assertThat(success).as(label + " success").containsExactly(expected);
-            JsonNode schema = op.at("/responses/" + expected + "/content/application~1json/schema");
-            assertThat(schema.isMissingNode()).as(label + " success body").isEqualTo(expected.equals("204"));
-        });
-
-        // Every business 409 code is documented on its operation.
-        CONFLICTS.forEach((label, codes) -> assertThat(operations.get(label).at("/responses/409/description").asString())
-                .as(label + " 409").contains(codes));
-
-        // Error responses have a Problem body, not the operation's success schema.
-        operations.forEach((label, op) -> op.get("responses").properties().forEach(response -> {
-            if (response.getKey().startsWith("4") || response.getKey().startsWith("5")) {
-                JsonNode content = response.getValue().get("content");
-                assertThat(content.propertyNames()).as("%s %s", label, response.getKey()).containsExactly(PROBLEM_JSON);
-                assertThat(content.at("/" + PROBLEM_JSON.replace("/", "~1") + "/schema/$ref").asString())
-                        .as("%s %s", label, response.getKey()).isEqualTo(PROBLEM_REF);
-            }
-        }));
-
-        // List responses are typed pages (PageResponse<Book> etc.), not an untyped generic envelope.
-        Map<String, String> expectedItems = Map.of("GET /api/books", "Book", "GET /api/members", "Member",
-                "GET /api/loans", "Loan", "GET /api/books/{id}/stock-adjustments", "StockAdjustment");
-        expectedItems.forEach((label, item) -> {
-            String ref = operations.get(label).at("/responses/200/content/application~1json/schema/$ref").asString();
-            JsonNode pageSchema = doc.get("components").get("schemas").get(ref.substring(ref.lastIndexOf('/') + 1));
-            assertThat(pageSchema).as(label).isNotNull();
-            assertThat(pageSchema.at("/properties/content/items/$ref").asString())
-                    .as(label).isEqualTo("#/components/schemas/" + item);
-        });
-
-        // The filters are documented query parameters.
-        assertThat(parameterNames(operations.get("GET /api/books"))).contains("q", "archived");
-        assertThat(parameterNames(operations.get("GET /api/members"))).contains("q", "active");
-        assertThat(parameterNames(operations.get("GET /api/loans"))).contains("memberId", "status", "overdue");
+        // The filters and the paging are documented query parameters.
+        assertThat(parameterNames(operations.get("GET /api/books"))).contains("q", "archived", "page", "size");
+        assertThat(parameterNames(operations.get("GET /api/members"))).contains("q", "active", "page", "size");
+        assertThat(parameterNames(operations.get("GET /api/loans"))).contains("memberId", "status", "overdue", "page");
     }
 
     private static List<String> parameterNames(JsonNode operation) {
         List<String> names = new ArrayList<>();
         JsonNode parameters = operation.get("parameters");
         if (parameters != null) {
-            parameters.forEach(p -> names.add(p.get("name").asString()));
+            for (JsonNode parameter : parameters) {
+                names.add(parameter.get("name").asString());
+            }
         }
         return names;
     }

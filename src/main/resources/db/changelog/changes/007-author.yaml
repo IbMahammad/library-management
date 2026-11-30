@@ -59,12 +59,3 @@ databaseChangeLog:
             indexName: ix_book_author_author_id
             tableName: book_author
             columns: [ { column: { name: author_id } } ]
-
-  - changeSet:
-      id: 007-create-author-search-index
-      author: library
-      comment: >-
-        Trigram index for the author part of the book "q" search and for GET /authors?q=. The expression must match
-        the search SQL in BookRepository / AuthorRepository exactly. pg_trgm is created in 006-indexes.yaml.
-      changes:
-        - sql: { sql: CREATE INDEX ix_author_full_name_trgm ON author USING gin (lower(full_name) gin_trgm_ops) }

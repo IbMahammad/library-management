@@ -168,14 +168,13 @@ class LoanControllerTest extends WebSliceTestBase {
         var result = mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("Content-Language", "az"))
                 .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.code").value("BOOK_ARCHIVED"))
-                .andExpect(jsonPath("$.type").value("urn:library:error:BOOK_ARCHIVED"))
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.detail").value("Kitab arxivdədir və götürülə bilməz"))
-                .andExpect(jsonPath("$.instance").value("/api/loans"))
+                .andExpect(jsonPath("$.message").value("Kitab arxivdədir və götürülə bilməz"))
+                .andExpect(jsonPath("$.path").value("/api/loans"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -189,7 +188,7 @@ class LoanControllerTest extends WebSliceTestBase {
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Language", "en"))
                 .andExpect(jsonPath("$.code").value("BOOK_ARCHIVED"))
-                .andExpect(jsonPath("$.detail").value("The book is archived and cannot be borrowed"));
+                .andExpect(jsonPath("$.message").value("The book is archived and cannot be borrowed"));
     }
 
     @Test
@@ -200,13 +199,13 @@ class LoanControllerTest extends WebSliceTestBase {
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEMBER_INACTIVE"))
-                .andExpect(jsonPath("$.detail").value("Üzv deaktiv edilib və kitab götürə bilməz"))
+                .andExpect(jsonPath("$.message").value("Üzv deaktiv edilib və kitab götürə bilməz"))
                 .andReturn();
         assertNoLeak(result);
 
         mvc.perform(post("/api/loans").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("The member is inactive and cannot borrow books"));
+                .andExpect(jsonPath("$.message").value("The member is inactive and cannot borrow books"));
     }
 }

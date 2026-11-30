@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -37,7 +38,7 @@ import static org.mockito.Mockito.when;
 class AuthServiceTest {
 
     private static final SecurityProperties PROPERTIES = new SecurityProperties(
-            "unit-test-secret-0123456789-abcdefghij", Duration.ofHours(1), List.of(), 5, Duration.ofMinutes(15));
+            "unit-test-secret-0123456789-abcdefghij", Duration.ofHours(1), 5, Duration.ofMinutes(15));
 
     private final SecurityConfig config = new SecurityConfig();
     private final SecretKey key = config.jwtSigningKey(PROPERTIES);
@@ -92,6 +93,30 @@ class AuthServiceTest {
     }
 
     @Test
+    void aPasswordLongerThan72BytesIsAFailedLoginNotAServerError() {
+        AppUserEntity aysel = user("aysel", UserRole.MEMBER, 7L, true);
+        when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
+        // 40 characters, but 80 bytes in UTF-8: BCrypt would throw for it.
+        String longPassword = "ə".repeat(40);
+
+        assertThatThrownBy(() -> service.login(new LoginRequest("aysel", longPassword), "1.2.3.4"))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED);
+        verify(encoder, never()).matches(anyString(), anyString());
+    }
+
+    @Test
+    void longPasswordFailuresCountTowardsTheLoginLimit() {
+        AppUserEntity aysel = user("aysel", UserRole.MEMBER, 7L, true);
+        when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> service.login(new LoginRequest("aysel", "ə".repeat(40)), "1.2.3.4"));
+        }
+
+        assertThatThrownBy(() -> service.login(new LoginRequest("aysel", "Secret123!"), "1.2.3.4"))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS);
+    }
+
+    @Test
     void theSixthAttemptAfterFiveFailuresIsTooManyAttemptsEvenWithTheRightPassword() {
         AppUserEntity aysel = user("aysel", UserRole.MEMBER, 7L, true);
         when(repository.findByUsername("aysel")).thenReturn(Optional.of(aysel));
@@ -106,9 +131,9 @@ class AuthServiceTest {
 
     @Test
     void aMissingOrShortSecretStopsTheApplication() {
-        assertThatThrownBy(() -> new SecurityProperties(null, Duration.ofHours(1), List.of(), 5, Duration.ofMinutes(15)))
+        assertThatThrownBy(() -> new SecurityProperties(null, Duration.ofHours(1), 5, Duration.ofMinutes(15)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("JWT_SECRET");
-        assertThatThrownBy(() -> new SecurityProperties("x".repeat(31), Duration.ofHours(1), List.of(), 5, Duration.ofMinutes(15)))
+        assertThatThrownBy(() -> new SecurityProperties("x".repeat(31), Duration.ofHours(1), 5, Duration.ofMinutes(15)))
                 .isInstanceOf(IllegalStateException.class);
     }
 

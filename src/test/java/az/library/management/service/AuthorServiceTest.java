@@ -2,6 +2,7 @@ package az.library.management.service;
 
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
+import az.library.management.mapper.AuthorMapper;
 import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.request.AuthorCreateRequest;
 import az.library.management.model.request.AuthorUpdateRequest;
@@ -40,7 +41,7 @@ class AuthorServiceTest {
     private final AuthorRepository authorRepository = mock(AuthorRepository.class);
     private final BookRepository bookRepository = mock(BookRepository.class);
     private final AuthorService service = new AuthorService(authorRepository, bookRepository,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), new AuthorMapper());
 
     private static ErrorCode codeOf(Throwable e) {
         return ((ApiException) e).getErrorCode();
@@ -70,13 +71,13 @@ class AuthorServiceTest {
     }
 
     @Test
-    void searchWithQueryUsesTheEscapedLowerCasePattern() {
+    void searchWithQueryPassesTheStrippedTextLowerCasingHappensInTheDatabase() {
         PageRequest pageable = PageRequest.of(0, 20, Sort.by("id"));
-        when(authorRepository.searchByText(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        when(authorRepository.search(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-        service.search("  Ilyas_ ", pageable);
+        service.search("  İlyas ", pageable);
 
-        verify(authorRepository).searchByText("%ilyas\\_%", pageable);
+        verify(authorRepository).search("İlyas", pageable);
         verify(authorRepository, never()).findAll(pageable);
     }
 
@@ -88,36 +89,30 @@ class AuthorServiceTest {
         service.search("  ", pageable);
 
         verify(authorRepository).findAll(pageable);
-        verify(authorRepository, never()).searchByText(any(), any());
+        verify(authorRepository, never()).search(any(), any());
     }
 
     @Nested
     class Rename {
 
         @Test
-        void locksBeforeLoadingAndStoresTheStrippedName() {
+        void storesTheStrippedName() {
             AuthorEntity stored = new AuthorEntity("Old Name", NOW);
-            when(authorRepository.lockById(ID)).thenReturn(Optional.of(ID));
             when(authorRepository.findById(ID)).thenReturn(Optional.of(stored));
             when(authorRepository.saveAndFlush(stored)).thenReturn(stored);
 
             AuthorResponse response = service.update(ID, new AuthorUpdateRequest(" New Name "));
 
-            InOrder order = inOrder(authorRepository);
-            order.verify(authorRepository).lockById(ID);
-            order.verify(authorRepository).findById(ID);
-            order.verify(authorRepository).saveAndFlush(stored);
             assertThat(response.fullName()).isEqualTo("New Name");
         }
 
         @Test
-        void unknownAuthorIs404WithoutAnyFurtherQuery() {
-            when(authorRepository.lockById(ID)).thenReturn(Optional.empty());
+        void unknownAuthorIs404AndNothingIsSaved() {
+            when(authorRepository.findById(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.update(ID, new AuthorUpdateRequest("X")))
                     .extracting(AuthorServiceTest::codeOf)
                     .isEqualTo(ErrorCode.AUTHOR_NOT_FOUND);
-            verify(authorRepository, never()).findById(anyLong());
             verify(authorRepository, never()).saveAndFlush(any());
         }
     }
@@ -125,49 +120,44 @@ class AuthorServiceTest {
     @Nested
     class Delete {
 
+        private AuthorEntity storedAuthor() {
+            AuthorEntity author = new AuthorEntity("A", NOW);
+            when(authorRepository.findById(ID)).thenReturn(Optional.of(author));
+            return author;
+        }
+
         @Test
-        void authorWithoutBooksIsDeletedAfterTheLock() {
-            when(authorRepository.lockById(ID)).thenReturn(Optional.of(ID));
-            when(authorRepository.deleteAuthor(ID)).thenReturn(1);
+        void authorWithoutBooksIsDeletedAndFlushed() {
+            AuthorEntity author = storedAuthor();
 
             service.delete(ID);
 
-            InOrder order = inOrder(authorRepository, bookRepository);
-            order.verify(authorRepository).lockById(ID);
+            InOrder order = inOrder(bookRepository, authorRepository);
             order.verify(bookRepository).existsByAuthorsId(ID);
-            order.verify(authorRepository).deleteAuthor(ID);
+            order.verify(authorRepository).delete(author);
+            order.verify(authorRepository).flush();
         }
 
         @Test
         void authorWithBooksIs409AndNotDeleted() {
-            when(authorRepository.lockById(ID)).thenReturn(Optional.of(ID));
+            storedAuthor();
             when(bookRepository.existsByAuthorsId(ID)).thenReturn(true);
 
             assertThatThrownBy(() -> service.delete(ID))
                     .extracting(AuthorServiceTest::codeOf)
                     .isEqualTo(ErrorCode.AUTHOR_HAS_BOOKS);
-            verify(authorRepository, never()).deleteAuthor(anyLong());
+            verify(authorRepository, never()).delete(any());
         }
 
         @Test
         void unknownAuthorIs404WithoutBookCheckOrDelete() {
-            when(authorRepository.lockById(ID)).thenReturn(Optional.empty());
+            when(authorRepository.findById(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
                     .extracting(AuthorServiceTest::codeOf)
                     .isEqualTo(ErrorCode.AUTHOR_NOT_FOUND);
             verify(bookRepository, never()).existsByAuthorsId(anyLong());
-            verify(authorRepository, never()).deleteAuthor(anyLong());
-        }
-
-        @Test
-        void ignoredDeleteCountIsAnInvariantBreachNotABusinessError() {
-            when(authorRepository.lockById(ID)).thenReturn(Optional.of(ID));
-            when(authorRepository.deleteAuthor(ID)).thenReturn(0);
-
-            assertThatThrownBy(() -> service.delete(ID))
-                    .isInstanceOf(IllegalStateException.class)
-                    .isNotInstanceOf(ApiException.class);
+            verify(authorRepository, never()).delete(any());
         }
     }
 }

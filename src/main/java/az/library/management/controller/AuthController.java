@@ -4,7 +4,6 @@ import az.library.management.model.request.LoginRequest;
 import az.library.management.model.response.LoginResponse;
 import az.library.management.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,7 +26,6 @@ public class AuthController {
 
     @Operation(summary = "Log in")
     @SecurityRequirements
-    @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS")
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         // The direct peer address; X-Forwarded-For is not trusted because any client can set it.

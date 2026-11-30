@@ -19,11 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link TestDatabase}, a {@link MutableClock}, a JDBC helper on separate connections, and the invariant oracle
  * asserted after every test.
  *
- * <p>All subclasses share one cached Spring context (same configuration). Tests needing different per-connection
- * settings or a second instance start an {@link AppInstance} and close it themselves.
- *
- * <p>Timeouts: {@code lock-timeout=30s} so requests parked behind a test blocker never time out while Awaitility is
- * still polling (production default 2 s is asserted separately in {@code LockTimeoutIT}).
+ * <p>All subclasses share one cached Spring context (same configuration). Tests needing different start-up settings
+ * start an {@link AppInstance} and close it themselves.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestClockConfiguration.class)
@@ -35,7 +32,7 @@ public abstract class AbstractAcceptanceIT {
     public static final String LOAN_ALREADY_RETURNED_AZ = "Bu kitab artıq qaytarılıb";
     public static final String BOOK_UNAVAILABLE_EN = "The book is currently not available";
     public static final String LOAN_LIMIT_REACHED_EN = "You have reached the maximum borrowing limit";
-    public static final String PROBLEM_JSON = "application/problem+json";
+    public static final String JSON = "application/json";
     // Administrator features (messages*.properties).
     public static final String BOOK_ARCHIVED_AZ = "Kitab arxivdədir və götürülə bilməz";
     public static final String BOOK_ARCHIVED_EN = "The book is archived and cannot be borrowed";
@@ -71,8 +68,6 @@ public abstract class AbstractAcceptanceIT {
         registry.add("spring.datasource.url", DATABASE::jdbcUrl);
         registry.add("spring.datasource.username", DATABASE::username);
         registry.add("spring.datasource.password", DATABASE::password);
-        registry.add("library.db.lock-timeout", () -> "30s");
-        registry.add("library.db.statement-timeout", () -> "60s");
         registry.add("library.security.jwt-secret", () -> TestTokens.SECRET);
     }
 
@@ -92,20 +87,20 @@ public abstract class AbstractAcceptanceIT {
 
     // ------------------------------------------------------------------------------------------ assertion helpers
 
-    protected static void assertProblem(Response response, int status, String code, String detail) {
+    protected static void assertError(Response response, int status, String code, String message) {
         assertThat(response.status()).as("status of %s", response).isEqualTo(status);
-        assertThat(response.contentType()).as("content type of %s", response).startsWith(PROBLEM_JSON);
+        assertThat(response.contentType()).as("content type of %s", response).startsWith(JSON);
         assertThat(response.code()).as("code of %s", response).isEqualTo(code);
         assertThat(response.json().path("status").asInt()).as("body status of %s", response).isEqualTo(status);
-        if (detail != null) {
-            assertThat(response.detail()).as("detail of %s", response).isEqualTo(detail);
+        if (message != null) {
+            assertThat(response.message()).as("message of %s", response).isEqualTo(message);
         }
     }
 
-    /** A failure the caller must see as a server error: 5xx problem, never 2xx and never a 409 business conflict. */
+    /** A failure the caller must see as a server error: 5xx, never 2xx and never a 409 business conflict. */
     protected static void assertServerError(Response response) {
         assertThat(response.status()).as("status of %s", response).isBetween(500, 599);
-        assertThat(response.contentType()).as("content type of %s", response).startsWith(PROBLEM_JSON);
+        assertThat(response.contentType()).as("content type of %s", response).startsWith(JSON);
         assertThat(response.code()).as("code of %s", response)
                 .isIn("INTERNAL_ERROR", "DATABASE_UNAVAILABLE", "CONCURRENCY_TIMEOUT");
     }

@@ -3,7 +3,7 @@ databaseChangeLog:
       id: 001-create-book
       author: library
       comment: >-
-        Book catalogue. Stock changes only through guarded relative UPDATEs (see BookRepository). Authors live in
+        Book catalogue. Stock changes only through BookEntity methods, after the row is locked. Authors live in
         their own table and are linked through book_author (007-author.yaml).
       changes:
         - createTable:

@@ -11,7 +11,7 @@ import java.sql.Statement;
 /**
  * One real PostgreSQL 18 server per test JVM, started as a native process (zonky embedded-postgres, no Docker) and
  * stopped by a shutdown hook. {@link #newConnection()} gives plain JDBC connections outside the application's pool,
- * for fixtures, lock blockers and assertions.
+ * for fixtures and assertions.
  */
 public final class TestDatabase {
 

@@ -1,9 +1,7 @@
 package az.library.management.handler;
 
 import az.library.management.exceptions.ApiException;
-import az.library.management.exceptions.CommitFailedException;
 import az.library.management.exceptions.ErrorCode;
-import az.library.management.config.LocaleConfig;
 import az.library.management.controller.WebSliceTestBase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,15 +11,17 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
@@ -57,7 +57,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     @Test
     void applicationLocaleResolverIsActiveInTheSlice() {
-        assertThat(localeResolver).isInstanceOf(LocaleConfig.AcceptLanguageLocaleResolver.class);
+        assertThat(localeResolver).isInstanceOf(AcceptHeaderLocaleResolver.class);
     }
 
     // ------------------------------------------------------------------------------------------ infrastructure
@@ -65,11 +65,6 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
     static Stream<Arguments> infrastructureFailures() {
         return Stream.of(
                 // 503 CONCURRENCY_TIMEOUT: rolled back, safe to retry
-                infra("lock_timeout 55P03", () -> new CannotAcquireLockException(
-                        "could not execute statement; SQL [" + SQL + "]", sql("canceling statement due to lock timeout", "55P03")),
-                        503, "CONCURRENCY_TIMEOUT"),
-                infra("statement_timeout 57014", () -> new IllegalStateException(
-                        "x", sql("canceling statement due to statement timeout", "57014")), 503, "CONCURRENCY_TIMEOUT"),
                 infra("deadlock 40P01 deep in the chain", () -> new JpaSystemException(
                         new RuntimeException("wrapped", sql("deadlock detected " + SQL, "40P01"))), 503, "CONCURRENCY_TIMEOUT"),
                 infra("serialization failure 40001", () -> new TransactionSystemException(
@@ -82,10 +77,6 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
                         new SQLTransientConnectionException("HikariPool-1 - Connection is not available")),
                         503, "DATABASE_UNAVAILABLE"),
                 // 500 INTERNAL_ERROR
-                infra("commit failure with a connection SQLState", () -> new CommitFailedException(
-                        sql("An I/O error occurred while sending to the backend", "08006")), 500, "INTERNAL_ERROR"),
-                infra("commit failure with a lock SQLState", () -> new CommitFailedException(
-                        new JpaSystemException(new RuntimeException(sql("lock", "55P03")))), 500, "INTERNAL_ERROR"),
                 infra("unique violation of an unknown constraint", () -> new DataIntegrityViolationException(
                         "could not execute statement [" + CONSTRAINT + "] [" + SQL + "]", sql(CONSTRAINT, "23505")),
                         500, "INTERNAL_ERROR"),
@@ -115,11 +106,10 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
         MvcResult result = mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":1,\"memberId\":2}"))
                 .andExpect(status().is(expectedStatus))
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value(expectedCode))
-                .andExpect(jsonPath("$.type").value("urn:library:error:" + expectedCode))
                 .andExpect(jsonPath("$.status").value(expectedStatus))
-                .andExpect(jsonPath("$.instance").value("/api/loans"))
+                .andExpect(jsonPath("$.path").value("/api/loans"))
                 .andExpect(jsonPath("$.timestamp").isNotEmpty())
                 .andExpect(jsonPath("$.errors").doesNotExist())
                 .andReturn();
@@ -138,14 +128,15 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
         given(bookService.get(eq(1L), any())).willThrow(new IllegalStateException("boom"));
         mvc.perform(get("/api/books/1"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.detail").value("Gözlənilməz server xətası baş verdi"));
+                .andExpect(jsonPath("$.message").value("Gözlənilməz server xətası baş verdi"));
         mvc.perform(get("/api/books/1").header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value("An unexpected server error occurred"));
+                .andExpect(jsonPath("$.message").value("An unexpected server error occurred"));
 
-        given(bookService.get(eq(2L), any())).willThrow(new CannotAcquireLockException("lock", sql("lock timeout", "55P03")));
+        // A deadlock (40P01) is rolled back by PostgreSQL, so the client is told to retry.
+        given(bookService.get(eq(2L), any())).willThrow(new JpaSystemException(new RuntimeException(sql("deadlock", "40P01"))));
         mvc.perform(get("/api/books/2"))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.detail").value("Resurs hazırda başqa əməliyyatla məşğuldur. Bir az sonra yenidən cəhd edin"));
+                .andExpect(jsonPath("$.message").value("Resurs hazırda başqa əməliyyatla məşğuldur. Bir az sonra yenidən cəhd edin"));
     }
 
     // ------------------------------------------------------------------------------------------ business codes
@@ -157,14 +148,13 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
         mvc.perform(get("/api/books/5"))
                 .andExpect(status().is(code.status().value()))
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value(code.name()))
-                .andExpect(jsonPath("$.title").value(code.status().getReasonPhrase()))
-                .andExpect(jsonPath("$.detail").value(messageSource.getMessage(code.messageKey(), null, Locale.of("az"))))
+                .andExpect(jsonPath("$.message").value(messageSource.getMessage(code.messageKey(), null, Locale.of("az"))))
                 .andExpect(header().string("Content-Language", "az"));
 
         mvc.perform(get("/api/books/5").header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value(messageSource.getMessage(code.messageKey(), null, Locale.ENGLISH)))
+                .andExpect(jsonPath("$.message").value(messageSource.getMessage(code.messageKey(), null, Locale.ENGLISH)))
                 .andExpect(header().string("Content-Language", "en"));
     }
 
@@ -199,8 +189,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
         mvc.perform(request)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("BOOK_UNAVAILABLE"))
-                .andExpect(jsonPath("$.type").value("urn:library:error:BOOK_UNAVAILABLE"))
-                .andExpect(jsonPath("$.detail").value(detail))
+                .andExpect(jsonPath("$.message").value(detail))
                 .andExpect(header().string("Content-Language", expected));
     }
 
@@ -211,21 +200,21 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
         MvcResult az = mvc.perform(borrow).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("LOAN_LIMIT_REACHED"))
-                .andExpect(jsonPath("$.detail").value("Maksimum götürmə limitinə çatmısınız"))
+                .andExpect(jsonPath("$.message").value("Maksimum götürmə limitinə çatmısınız"))
                 .andReturn();
         // Raw UTF-8 bytes on the wire, not only after jsonPath decoding.
         assertThat(body(az)).contains("Maksimum götürmə limitinə çatmısınız");
 
         mvc.perform(post("/api/loans").contentType(MediaType.APPLICATION_JSON).content("{\"bookId\":1,\"memberId\":2}")
                         .header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value("You have reached the maximum borrowing limit"));
+                .andExpect(jsonPath("$.message").value("You have reached the maximum borrowing limit"));
 
         given(loanService.returnLoan(eq(10L), any())).willThrow(new ApiException(ErrorCode.LOAN_ALREADY_RETURNED));
         mvc.perform(post("/api/loans/10/return"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("LOAN_ALREADY_RETURNED"))
-                .andExpect(jsonPath("$.detail").value("Bu kitab artıq qaytarılıb"))
-                .andExpect(jsonPath("$.instance").value("/api/loans/10/return"));
+                .andExpect(jsonPath("$.message").value("Bu kitab artıq qaytarılıb"))
+                .andExpect(jsonPath("$.path").value("/api/loans/10/return"));
     }
 
     @Test
@@ -234,7 +223,7 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
         mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(invalid))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Sorğunun məlumatları yoxlamadan keçmədi"))
+                .andExpect(jsonPath("$.message").value("Sorğunun məlumatları yoxlamadan keçmədi"))
                 .andExpect(jsonPath("$.errors[0].field").value("title"))
                 .andExpect(jsonPath("$.errors[0].message").value("Boş ola bilməz"))
                 .andExpect(jsonPath("$.errors[1].field").value("totalCopies"))
@@ -242,12 +231,12 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
         mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(invalid)
                         .header("Accept-Language", "en-US"))
-                .andExpect(jsonPath("$.detail").value("The request contains invalid fields"))
+                .andExpect(jsonPath("$.message").value("The request contains invalid fields"))
                 .andExpect(jsonPath("$.errors[0].message").value("Must not be blank"))
                 .andExpect(jsonPath("$.errors[1].message").value("Must be at least 1"));
 
         mvc.perform(get("/api/books/0").header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value("A path or query parameter is invalid"))
+                .andExpect(jsonPath("$.message").value("A path or query parameter is invalid"))
                 .andExpect(jsonPath("$.errors[0].message").value("Must be a positive integer"));
     }
 
@@ -257,9 +246,9 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
     void unknownPathIs404ResourceNotFound() throws Exception {
         MvcResult result = mvc.perform(get("/api/nothing-here"))
                 .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Sorğulanan resurs tapılmadı"))
+                .andExpect(jsonPath("$.message").value("Sorğulanan resurs tapılmadı"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -274,21 +263,29 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
     }
 
     @Test
-    void unacceptableResponseTypeIs406WithProblemBody() throws Exception {
+    void unacceptableResponseTypeIs406WithJsonBody() throws Exception {
         mvc.perform(get("/api/books/1").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotAcceptable())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"));
     }
 
     @Test
-    void errorsAreProblemJsonEvenWhenClientAcceptsOnlyApplicationJson() throws Exception {
+    void errorsAreJsonWhenClientAcceptsApplicationJson() throws Exception {
         given(bookService.get(eq(9L), any())).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
         mvc.perform(get("/api/books/9").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("BOOK_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Kitab tapılmadı"));
+                .andExpect(jsonPath("$.message").value("Kitab tapılmadı"));
+    }
+
+    @Test
+    void unhandledSpringClientErrorKeepsItsStatusInsteadOfBecoming500() throws Exception {
+        given(bookService.get(eq(5L), any())).willThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+        mvc.perform(get("/api/books/5"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }
 
     @Test

@@ -1,5 +1,5 @@
-# Every index here serves a real query. The tables are empty when these run, so plain CREATE INDEX is instant; an
-# index added later to a filled table should use CREATE INDEX CONCURRENTLY in its own changeset (runInTransaction: false).
+# B-tree indexes on the foreign-key columns: they serve "loans of a member", the active-loan count, the RESTRICT
+# checks when a book or member is deleted, and a book's stock history.
 databaseChangeLog:
   - changeSet:
       id: 006-create-foreign-key-indexes
@@ -20,17 +20,3 @@ databaseChangeLog:
             indexName: ix_book_stock_adjustment_book_id_id
             tableName: book_stock_adjustment
             columns: [ { column: { name: book_id } }, { column: { name: id } } ]
-
-  - changeSet:
-      id: 006-create-search-indexes
-      author: library
-      comment: >-
-        Trigram indexes for the "q" search (case-insensitive "contains"). A B-tree cannot serve LIKE '%text%'; a GIN
-        trigram index can. Each expression must match the search SQL in BookRepository / MemberRepository exactly.
-      changes:
-        # pg_trgm is a trusted extension: the database owner may create it without superuser rights.
-        - sql: { sql: CREATE EXTENSION IF NOT EXISTS pg_trgm }
-        - sql: { sql: CREATE INDEX ix_book_title_trgm ON book USING gin (lower(title) gin_trgm_ops) }
-        - sql: { sql: "CREATE INDEX ix_book_isbn_trgm ON book USING gin (lower(replace(isbn, '-', '')) gin_trgm_ops)" }
-        - sql: { sql: CREATE INDEX ix_member_full_name_trgm ON member USING gin (lower(full_name) gin_trgm_ops) }
-        - sql: { sql: CREATE INDEX ix_member_email_trgm ON member USING gin (email gin_trgm_ops) }

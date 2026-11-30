@@ -10,7 +10,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -99,9 +98,9 @@ class BookAdminControllerTest extends WebSliceTestBase {
         String[] parts = spec.split("\\|");
         MvcResult result = mvc.perform(put("/api/books/1").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.instance").value("/api/books/1"))
+                .andExpect(jsonPath("$.path").value("/api/books/1"))
                 .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
                 .andReturn();
         assertNoLeak(result);
@@ -115,7 +114,7 @@ class BookAdminControllerTest extends WebSliceTestBase {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("title"))
-                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq 255 simvoldan çox ola bilməz"));
+                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq və ya element sayı 0 ilə 255 arasında olmalıdır"));
         verify(bookService, never()).update(anyLong(), any());
     }
 
@@ -130,7 +129,7 @@ class BookAdminControllerTest extends WebSliceTestBase {
         MvcResult result = mvc.perform(put("/api/books/1").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"authorIds\":[1],\"" + property + "\":" + value + "}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
                 .andExpect(jsonPath("$.errors[0].field").value(property))
                 .andExpect(jsonPath("$.errors[0].message")
@@ -147,9 +146,9 @@ class BookAdminControllerTest extends WebSliceTestBase {
         MvcResult result = mvc.perform(put("/api/books/9").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"authorIds\":[1]}"))
                 .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("BOOK_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Kitab tapılmadı"))
+                .andExpect(jsonPath("$.message").value("Kitab tapılmadı"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -162,7 +161,7 @@ class BookAdminControllerTest extends WebSliceTestBase {
                         .content("{\"title\":\"T\",\"authorIds\":[999]}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("AUTHOR_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Müəllif tapılmadı"))
+                .andExpect(jsonPath("$.message").value("Müəllif tapılmadı"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -175,7 +174,7 @@ class BookAdminControllerTest extends WebSliceTestBase {
                         .content("{\"title\":\"T\",\"authorIds\":[1],\"isbn\":\"978-0-00-000000-2\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("BOOK_ISBN_ALREADY_EXISTS"))
-                .andExpect(jsonPath("$.detail").value("Bu ISBN ilə kitab artıq mövcuddur"))
+                .andExpect(jsonPath("$.message").value("Bu ISBN ilə kitab artıq mövcuddur"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -224,9 +223,9 @@ class BookAdminControllerTest extends WebSliceTestBase {
 
         MvcResult result = mvc.perform(post("/api/books/9/" + action))
                 .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("BOOK_NOT_FOUND"))
-                .andExpect(jsonPath("$.instance").value("/api/books/9/" + action))
+                .andExpect(jsonPath("$.path").value("/api/books/9/" + action))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -258,10 +257,9 @@ class BookAdminControllerTest extends WebSliceTestBase {
 
         MvcResult result = mvc.perform(delete("/api/books/1"))
                 .andExpect(status().isConflict())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("BOOK_HAS_HISTORY"))
-                .andExpect(jsonPath("$.type").value("urn:library:error:BOOK_HAS_HISTORY"))
-                .andExpect(jsonPath("$.detail")
+                .andExpect(jsonPath("$.message")
                         .value("Kitabın götürmə və ya stok tarixçəsi var, ona görə silinə bilməz. Kitabı arxivləyin"))
                 .andReturn();
         assertNoLeak(result);
@@ -274,7 +272,7 @@ class BookAdminControllerTest extends WebSliceTestBase {
         mvc.perform(delete("/api/books/1").header("Accept-Language", "en"))
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Language", "en"))
-                .andExpect(jsonPath("$.detail")
+                .andExpect(jsonPath("$.message")
                         .value("The book has loan or stock history and cannot be deleted. Archive it instead"));
     }
 
@@ -316,7 +314,6 @@ class BookAdminControllerTest extends WebSliceTestBase {
         verify(bookService).search(eq("Nino 50%"), eq(Boolean.TRUE), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
-        assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @Test
@@ -344,24 +341,10 @@ class BookAdminControllerTest extends WebSliceTestBase {
     void searchWithTooLongQueryIsInvalidParameter() throws Exception {
         MvcResult result = mvc.perform(get("/api/books").param("q", "q".repeat(101)))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("q"))
-                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq 100 simvoldan çox ola bilməz"))
-                .andReturn();
-        assertNoLeak(result);
-        verify(bookService, never()).search(any(), any(), any(), any());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"a\0b", "tab\there", "line\nbreak", "del\177"})
-    void searchWithControlCharacterIsInvalidParameter(String q) throws Exception {
-        MvcResult result = mvc.perform(get("/api/books").param("q", q))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
-                .andExpect(jsonPath("$.errors[0].field").value("q"))
-                .andExpect(jsonPath("$.errors[0].message")
-                        .value("İcazə verilməyən simvollar var (idarəetmə simvolları və ya yanlış Unicode)"))
+                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq və ya element sayı 0 ilə 100 arasında olmalıdır"))
                 .andReturn();
         assertNoLeak(result);
         verify(bookService, never()).search(any(), any(), any(), any());

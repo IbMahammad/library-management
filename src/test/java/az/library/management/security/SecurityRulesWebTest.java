@@ -29,22 +29,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Web-slice test of the URL rules in SecurityConfig and the 401/403 problem bodies. */
+/** Web-slice test of the URL rules in SecurityConfig and the 401/403 error bodies. */
 class SecurityRulesWebTest extends WebSliceTestBase {
 
     @Test
     void requestWithoutTokenIs401ProblemInBothLanguages() throws Exception {
         mvc.perform(get("/api/books").with(anonymous()))
                 .andExpect(status().isUnauthorized())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("WWW-Authenticate", "Bearer"))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.instance").value("/api/books"))
-                .andExpect(jsonPath("$.detail").value(
+                .andExpect(jsonPath("$.path").value("/api/books"))
+                .andExpect(jsonPath("$.message").value(
                         "Giriş tələb olunur: istifadəçi adı və şifrə ya da token yanlışdır və ya göndərilməyib"));
         mvc.perform(get("/api/books").with(anonymous()).header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value(
+                .andExpect(jsonPath("$.message").value(
                         "Authentication required: the username and password or the token are wrong or missing"));
     }
 
@@ -60,9 +60,9 @@ class SecurityRulesWebTest extends WebSliceTestBase {
         mvc.perform(post("/api/books").with(member(7)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"authorIds\":[1],\"totalCopies\":1}"))
                 .andExpect(status().isForbidden())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
-                .andExpect(jsonPath("$.detail").value("Bu əməliyyat üçün icazəniz yoxdur"));
+                .andExpect(jsonPath("$.message").value("Bu əməliyyat üçün icazəniz yoxdur"));
         mvc.perform(delete("/api/members/7").with(member(7))).andExpect(status().isForbidden());
         mvc.perform(get("/api/members").with(member(7))).andExpect(status().isForbidden());
         mvc.perform(post("/api/members/7/deactivate").with(member(7))).andExpect(status().isForbidden());

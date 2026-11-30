@@ -274,8 +274,8 @@ public final class ApiClient {
             return text("code");
         }
 
-        public String detail() {
-            return text("detail");
+        public String message() {
+            return text("message");
         }
 
         public long id() {

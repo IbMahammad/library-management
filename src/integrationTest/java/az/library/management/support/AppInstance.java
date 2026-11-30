@@ -4,17 +4,17 @@ import az.library.management.Application;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * An additional, independent application instance (own Spring context, own Hikari pool, own Tomcat on a random port)
- * against the shared test database. Used to prove there is no JVM-local coordination (multi-instance races) and for
- * settings fixed per connection (lock_timeout via Hikari connection-init-sql).
+ * A second, independent application (own Spring context, own Tomcat on a random port) against the shared test
+ * database. Used by tests that need different start-up settings: the dev profile (seed data) and a short JWT secret.
  *
- * <p>Properties are passed as command-line arguments, which take precedence over application.yaml
- * (SpringApplicationBuilder#properties would not). Each key is passed once: Spring joins repeated command-line
- * values with commas.
+ * <p>Settings are passed as {@code --key=value} command-line arguments. Each key is passed only once, because Spring
+ * joins repeated command-line values with commas instead of letting the last one win.
  */
 public final class AppInstance implements AutoCloseable {
 
@@ -24,36 +24,11 @@ public final class AppInstance implements AutoCloseable {
     private AppInstance(ConfigurableApplicationContext context) {
         this.context = context;
         String port = context.getEnvironment().getProperty("local.server.port");
-        if (port == null) {
-            throw new IllegalStateException("Second instance did not report local.server.port");
-        }
         this.api = new ApiClient(Integer.parseInt(port));
     }
 
-    /**
-     * Starts an instance with the same test timeouts as the main test context; {@code overrides} are
-     * {@code --key=value} arguments that replace those defaults.
-     */
+    /** Starts an instance on the test database; {@code overrides} are extra {@code --key=value} arguments. */
     public static AppInstance start(String... overrides) {
-        Map<String, String> properties = baseProperties();
-        properties.put("library.db.lock-timeout", "30s");
-        properties.put("library.db.statement-timeout", "60s");
-        for (String override : overrides) {
-            if (!override.startsWith("--") || !override.contains("=")) {
-                throw new IllegalArgumentException("Expected --key=value, got " + override);
-            }
-            int eq = override.indexOf('=');
-            properties.put(override.substring(2, eq), override.substring(eq + 1));
-        }
-        return run(properties);
-    }
-
-    /** Starts an instance with ONLY the database coordinates and port overridden (production defaults otherwise). */
-    public static AppInstance startWithProductionDefaults() {
-        return run(baseProperties());
-    }
-
-    private static Map<String, String> baseProperties() {
         TestDatabase database = TestDatabase.get();
         Map<String, String> properties = new LinkedHashMap<>();
         properties.put("spring.datasource.url", database.jdbcUrl());
@@ -62,22 +37,19 @@ public final class AppInstance implements AutoCloseable {
         properties.put("server.port", "0");
         properties.put("spring.main.banner-mode", "off");
         properties.put("library.security.jwt-secret", TestTokens.SECRET);
-        return properties;
-    }
-
-    private static AppInstance run(Map<String, String> properties) {
-        String[] args = properties.entrySet().stream()
-                .map(e -> "--" + e.getKey() + "=" + e.getValue())
-                .toArray(String[]::new);
-        return new AppInstance(new SpringApplicationBuilder(Application.class).run(args));
+        for (String override : overrides) {
+            int equalsSign = override.indexOf('=');
+            properties.put(override.substring(2, equalsSign), override.substring(equalsSign + 1));
+        }
+        List<String> args = new ArrayList<>();
+        for (Map.Entry<String, String> property : properties.entrySet()) {
+            args.add("--" + property.getKey() + "=" + property.getValue());
+        }
+        return new AppInstance(new SpringApplicationBuilder(Application.class).run(args.toArray(String[]::new)));
     }
 
     public ApiClient api() {
         return api;
-    }
-
-    public ConfigurableApplicationContext context() {
-        return context;
     }
 
     @Override

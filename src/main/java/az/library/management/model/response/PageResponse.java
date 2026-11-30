@@ -2,6 +2,9 @@ package az.library.management.model.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.List;
 import java.util.function.Function;
@@ -19,6 +22,19 @@ public record PageResponse<T>(
         long totalElements,
         @Schema(example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int totalPages) {
+
+    /** Pages after this one are always empty; the cap keeps the row offset (page * size) inside an int. */
+    public static final int MAX_PAGE = 100_000;
+
+    /**
+     * The paging rule of every list endpoint: results ordered by id ascending (a {@code sort} sent by the client is
+     * ignored) and the page number capped at {@link #MAX_PAGE}. The size is already limited to 100 by
+     * {@code spring.data.web.pageable.max-page-size}.
+     */
+    public static Pageable orderedById(Pageable requested) {
+        int page = Math.min(requested.getPageNumber(), MAX_PAGE);
+        return PageRequest.of(page, requested.getPageSize(), Sort.by("id"));
+    }
 
     public static <E, T> PageResponse<T> from(Page<E> page, Function<E, T> mapper) {
         return new PageResponse<>(page.getContent().stream().map(mapper).toList(),

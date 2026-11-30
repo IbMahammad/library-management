@@ -62,7 +62,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
 
         Response response = api.borrow(book, member);
 
-        assertProblem(response, 409, "BOOK_UNAVAILABLE", BOOK_UNAVAILABLE_AZ);
+        assertError(response, 409, "BOOK_UNAVAILABLE", BOOK_UNAVAILABLE_AZ);
         assertThat(db.countLoans()).as("no new loan").isEqualTo(loansBefore);
         assertThat(db.countActiveLoans(member)).isZero();
         assertThat(db.bookRow(book)).as("stock unchanged").isEqualTo(new BookRow(book, 1, 0));
@@ -89,7 +89,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long loansBefore = db.countLoans();
         Response limit = api.borrow(fourth, member);
 
-        assertProblem(limit, 409, "LOAN_LIMIT_REACHED", LOAN_LIMIT_REACHED_AZ);
+        assertError(limit, 409, "LOAN_LIMIT_REACHED", LOAN_LIMIT_REACHED_AZ);
         assertThat(db.countActiveLoans(member)).isEqualTo(3);
         assertThat(db.countLoans()).isEqualTo(loansBefore);
         assertThat(db.bookRow(fourth)).as("stock of the available book unchanged").isEqualTo(new BookRow(fourth, 4, 4));
@@ -107,7 +107,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
 
         Response response = api.borrow(empty, member);
 
-        assertProblem(response, 409, "BOOK_UNAVAILABLE", BOOK_UNAVAILABLE_AZ);
+        assertError(response, 409, "BOOK_UNAVAILABLE", BOOK_UNAVAILABLE_AZ);
         assertThat(db.countLoans()).isEqualTo(loansBefore);
         assertThat(db.bookRow(empty)).isEqualTo(new BookRow(empty, 1, 0));
     }
@@ -121,7 +121,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         db.activeLoan(db.book(1), member);
         long next = db.book(1);
 
-        assertProblem(api.borrow(next, member), 409, "LOAN_LIMIT_REACHED", LOAN_LIMIT_REACHED_AZ);
+        assertError(api.borrow(next, member), 409, "LOAN_LIMIT_REACHED", LOAN_LIMIT_REACHED_AZ);
         assertThat(db.availableCopies(next)).isEqualTo(1);
 
         Response returned = api.returnLoan(loan1);
@@ -152,7 +152,7 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
                 before.borrowDate(), java.time.LocalDate.of(2030, 1, 15)));
 
         Response second = api.returnLoan(loan);
-        assertProblem(second, 409, "LOAN_ALREADY_RETURNED", LOAN_ALREADY_RETURNED_AZ);
+        assertError(second, 409, "LOAN_ALREADY_RETURNED", LOAN_ALREADY_RETURNED_AZ);
         assertThat(db.loan(loan)).isEqualTo(afterFirst);
         assertThat(db.bookRow(book)).isEqualTo(new BookRow(book, 1, 1));
     }
@@ -177,11 +177,11 @@ class BorrowRulesIT extends AbstractAcceptanceIT {
         long book = db.book(2);
         long member = db.member();
 
-        assertProblem(api.borrow(999_999, member), 404, "BOOK_NOT_FOUND", "Kitab tapılmadı");
-        assertProblem(api.borrow(book, 999_999), 404, "MEMBER_NOT_FOUND", "Üzv tapılmadı");
+        assertError(api.borrow(999_999, member), 404, "BOOK_NOT_FOUND", "Kitab tapılmadı");
+        assertError(api.borrow(book, 999_999), 404, "MEMBER_NOT_FOUND", "Üzv tapılmadı");
         // member is checked first
-        assertProblem(api.borrow(999_998, 999_999), 404, "MEMBER_NOT_FOUND", "Üzv tapılmadı");
-        assertProblem(api.returnLoan(999_999), 404, "LOAN_NOT_FOUND", "Kitab götürmə qeydi tapılmadı");
+        assertError(api.borrow(999_998, 999_999), 404, "MEMBER_NOT_FOUND", "Üzv tapılmadı");
+        assertError(api.returnLoan(999_999), 404, "LOAN_NOT_FOUND", "Kitab götürmə qeydi tapılmadı");
 
         assertThat(db.countLoans()).isZero();
         assertThat(db.bookRow(book)).isEqualTo(new BookRow(book, 2, 2));

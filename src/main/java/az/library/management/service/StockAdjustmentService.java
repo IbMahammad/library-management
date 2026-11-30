@@ -2,18 +2,19 @@ package az.library.management.service;
 
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
+import az.library.management.mapper.StockAdjustmentMapper;
+import az.library.management.model.entity.BookEntity;
 import az.library.management.model.entity.StockAdjustmentEntity;
 import az.library.management.model.enums.StockAdjustmentType;
-import az.library.management.model.projection.BookLockView;
 import az.library.management.model.request.StockAdjustmentRequest;
 import az.library.management.model.response.PageResponse;
 import az.library.management.model.response.StockAdjustmentResponse;
 import az.library.management.repository.BookRepository;
 import az.library.management.repository.StockAdjustmentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -26,41 +27,24 @@ import java.time.Clock;
 @RequiredArgsConstructor
 public class StockAdjustmentService {
 
-    /** Same limit as BookCreateRequest.totalCopies and the message error.TOTAL_COPIES_LIMIT_EXCEEDED. */
-    static final int MAX_TOTAL_COPIES = 10_000;
-
     private final BookRepository bookRepository;
     private final StockAdjustmentRepository adjustmentRepository;
     private final Clock clock;
+    private final StockAdjustmentMapper stockAdjustmentMapper;
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional
     public StockAdjustmentResponse adjust(long bookId, StockAdjustmentRequest request) {
-        // 1. Lock the book: borrows, returns and other adjustments of it wait, so the checks below stay true.
-        BookLockView book = bookRepository.lockById(bookId)
+        // Locked: borrows, returns and other adjustments of this book wait, so we change the latest stock.
+        BookEntity book = bookRepository.findByIdForUpdate(bookId)
                 .orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
-        int copies = request.copies();
-
-        // 2. Check the rule, then change both stock columns in one guarded UPDATE.
-        int change;
         if (request.type() == StockAdjustmentType.ADD) {
-            if (book.getTotalCopies() + copies > MAX_TOTAL_COPIES) {
-                throw new ApiException(ErrorCode.TOTAL_COPIES_LIMIT_EXCEEDED);
-            }
-            RowCounts.requireExactlyOne(bookRepository.addCopies(bookId, copies, MAX_TOTAL_COPIES), "add copies to book " + bookId);
-            change = copies;
+            book.addCopies(request.copies());
         } else {
-            if (book.getAvailableCopies() < copies) {
-                throw new ApiException(ErrorCode.NOT_ENOUGH_AVAILABLE_COPIES);
-            }
-            RowCounts.requireExactlyOne(bookRepository.withdrawCopies(bookId, copies), "withdraw copies of book " + bookId);
-            change = -copies;
+            book.withdrawCopies(request.copies());
         }
-
-        // 3. Record it. With the lock held, the new stock is exactly the locked values plus the change.
-        StockAdjustmentEntity adjustment = new StockAdjustmentEntity(bookRepository.getReferenceById(bookId),
-                request.type(), copies, request.reason().strip(),
-                book.getTotalCopies() + change, book.getAvailableCopies() + change, clock.instant());
-        return toResponse(adjustmentRepository.saveAndFlush(adjustment));
+        StockAdjustmentEntity adjustment = new StockAdjustmentEntity(book, request.type(), request.copies(),
+                request.reason().strip(), book.getTotalCopies(), book.getAvailableCopies(), clock.instant());
+        return stockAdjustmentMapper.toResponse(adjustmentRepository.saveAndFlush(adjustment));
     }
 
     @Transactional(readOnly = true)
@@ -68,12 +52,8 @@ public class StockAdjustmentService {
         if (!bookRepository.existsById(bookId)) {
             throw new ApiException(ErrorCode.BOOK_NOT_FOUND);
         }
-        return PageResponse.from(adjustmentRepository.findByBookId(bookId, pageable), StockAdjustmentService::toResponse);
-    }
-
-    static StockAdjustmentResponse toResponse(StockAdjustmentEntity adjustment) {
-        return new StockAdjustmentResponse(adjustment.getId(), adjustment.getBook().getId(), adjustment.getType(),
-                adjustment.getCopies(), adjustment.getReason(), adjustment.getTotalCopiesAfter(),
-                adjustment.getAvailableCopiesAfter(), adjustment.getCreatedAt());
+        Pageable orderedById = PageResponse.orderedById(pageable);
+        Page<StockAdjustmentEntity> page = adjustmentRepository.findByBookId(bookId, orderedById);
+        return PageResponse.from(page, stockAdjustmentMapper::toResponse);
     }
 }

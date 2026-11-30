@@ -6,7 +6,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,7 +19,7 @@ class LoginAttemptLimiterTest {
         public Instant instant() { return now; }
     };
     private final LoginAttemptLimiter limiter = new LoginAttemptLimiter(
-            new SecurityProperties("x".repeat(32), Duration.ofHours(1), List.of(), 5, Duration.ofMinutes(15)), clock);
+            new SecurityProperties("x".repeat(32), Duration.ofHours(1), 5, Duration.ofMinutes(15)), clock);
 
     @Test
     void fiveFailuresBlockTheSameIpAndUsernameUntilTheWindowEnds() {

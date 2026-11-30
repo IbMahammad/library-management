@@ -2,6 +2,7 @@ package az.library.management.service;
 
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
+import az.library.management.mapper.AuthorMapper;
 import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.request.AuthorCreateRequest;
 import az.library.management.model.request.AuthorUpdateRequest;
@@ -13,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -33,55 +33,54 @@ public class AuthorService {
     private final AuthorRepository authorRepository;
     private final BookRepository bookRepository;
     private final Clock clock;
+    private final AuthorMapper authorMapper;
 
     @Transactional
     public AuthorResponse create(AuthorCreateRequest request) {
         AuthorEntity author = new AuthorEntity(request.fullName().strip(), clock.instant());
-        return toResponse(authorRepository.saveAndFlush(author));
+        return authorMapper.toResponse(authorRepository.saveAndFlush(author));
     }
 
     @Transactional(readOnly = true)
     public AuthorResponse get(long id) {
-        return authorRepository.findById(id)
-                .map(AuthorService::toResponse)
-                .orElseThrow(() -> new ApiException(ErrorCode.AUTHOR_NOT_FOUND));
+        return authorMapper.toResponse(findAuthor(id));
     }
 
     /** {@code query} matches the full name (case-insensitive "contains"); a null or blank query lists every author. */
     @Transactional(readOnly = true)
     public PageResponse<AuthorResponse> search(String query, Pageable pageable) {
-        String text = LikePatterns.contains(query);
         Page<AuthorEntity> page;
-        if (text == null) {
-            page = authorRepository.findAll(pageable);
+        if (query == null || query.isBlank()) {
+            page = authorRepository.findAll(PageResponse.orderedById(pageable));
         } else {
-            page = authorRepository.searchByText(text, pageable);
+            page = authorRepository.search(query.strip(), PageResponse.orderedById(pageable));
         }
-        return PageResponse.from(page, AuthorService::toResponse);
+        return PageResponse.from(page, authorMapper::toResponse);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional
     public AuthorResponse update(long id, AuthorUpdateRequest request) {
-        authorRepository.lockById(id).orElseThrow(() -> new ApiException(ErrorCode.AUTHOR_NOT_FOUND));
-        // Loaded after the lock, so this is the latest version. Dirty checking writes only the name.
-        AuthorEntity author = authorRepository.findById(id).orElseThrow();
+        AuthorEntity author = findAuthor(id);
         author.changeDetails(request.fullName().strip());
-        return toResponse(authorRepository.saveAndFlush(author));
+        return authorMapper.toResponse(authorRepository.saveAndFlush(author));
     }
 
-    /** Only an author without books can be deleted; otherwise the author must first be removed from those books. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    /**
+     * Only an author without books can be deleted; otherwise the author must first be removed from those books. If a
+     * book is linked at the same moment, the foreign key fk_book_author_author stops the delete (still 409).
+     */
+    @Transactional
     public void delete(long id) {
-        // FOR UPDATE: while we hold it, no book can be linked to this author (BookService locks the authors it links
-        // FOR KEY SHARE, which waits for us), so the check below stays true until we commit.
-        authorRepository.lockById(id).orElseThrow(() -> new ApiException(ErrorCode.AUTHOR_NOT_FOUND));
+        AuthorEntity author = findAuthor(id);
         if (bookRepository.existsByAuthorsId(id)) {
             throw new ApiException(ErrorCode.AUTHOR_HAS_BOOKS);
         }
-        RowCounts.requireExactlyOne(authorRepository.deleteAuthor(id), "delete author " + id);
+        authorRepository.delete(author);
+        // Flush now, so a foreign-key error is raised inside this method and not later during the commit.
+        authorRepository.flush();
     }
 
-    static AuthorResponse toResponse(AuthorEntity author) {
-        return new AuthorResponse(author.getId(), author.getFullName(), author.getCreatedAt());
+    private AuthorEntity findAuthor(long id) {
+        return authorRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.AUTHOR_NOT_FOUND));
     }
 }

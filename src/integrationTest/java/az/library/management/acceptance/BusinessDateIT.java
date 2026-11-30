@@ -54,7 +54,7 @@ class BusinessDateIT extends AbstractAcceptanceIT {
         assertThat(db.loan(second).returnDate()).isEqualTo(LocalDate.of(2026, 3, 11));
     }
 
-    /** T11: 2026-11-16T20:30Z is 00:30 on 17 November in Baku. */
+    /** 2026-11-16T20:30Z is 00:30 on 17 November in Baku. */
     @Test
     void borrowAndReturnJustAfterBakuMidnightUseTheNextDay() {
         clock.setInstant(Instant.parse("2026-11-16T20:30:00Z"));

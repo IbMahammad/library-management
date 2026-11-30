@@ -18,22 +18,21 @@ import java.util.Set;
 @Schema(name = "UpdateBookRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record BookUpdateRequest(
         @Schema(example = "Əli və Nino", maxLength = 255, requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotBlank(message = "{validation.notBlank}")
-        @Size(max = 255, message = "{validation.size.max}")
-        @Pattern(regexp = TextRules.SAFE_TEXT, message = "{validation.text.invalid}")
+        @NotBlank
+        @Size(max = 255)
         String title,
 
         @ArraySchema(arraySchema = @Schema(description = "Ids of existing authors (GET /api/authors); duplicates are "
                 + "ignored", example = "[1, 2]", requiredMode = Schema.RequiredMode.REQUIRED),
                 schema = @Schema(example = "1", minimum = "1"), minItems = 1, maxItems = 10)
-        @NotNull(message = "{validation.required}")
-        @Size(min = 1, max = 10, message = "{validation.size.items}")
-        Set<@NotNull(message = "{validation.required}") @Positive(message = "{validation.positive}") Long> authorIds,
+        @NotNull
+        @Size(min = 1, max = 10)
+        Set<@NotNull @Positive Long> authorIds,
 
         @Schema(description = "ISBN-10/13, unique when present; null removes it",
                 example = "978-9952-34-123-4", maxLength = 17, pattern = BookCreateRequest.ISBN_PATTERN,
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
-        @Size(max = 17, message = "{validation.size.max}")
+        @Size(max = 17)
         @Pattern(regexp = BookCreateRequest.ISBN_PATTERN, message = "{validation.isbn}")
         String isbn) {
 }

@@ -10,7 +10,6 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 
 /**
  * Signs test tokens with the same secret the test application uses, so tests can act as a librarian or a member
@@ -25,7 +24,7 @@ public final class TestTokens {
     static {
         SecurityConfig config = new SecurityConfig();
         ENCODER = config.jwtEncoder(config.jwtSigningKey(
-                new SecurityProperties(SECRET, Duration.ofHours(1), List.of(), 5, Duration.ofMinutes(15))));
+                new SecurityProperties(SECRET, Duration.ofHours(1), 5, Duration.ofMinutes(15))));
     }
 
     private TestTokens() {

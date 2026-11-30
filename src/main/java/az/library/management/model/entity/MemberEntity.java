@@ -14,8 +14,8 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * A library member (table {@code member}). The e-mail is stored lower-case (the schema checks it), and {@code active}
- * changes only through MemberRepository.setActive, so saving edited details can never undo a deactivation.
+ * A library member (table {@code member}). The e-mail is stored lower-case (the schema checks it). An inactive member
+ * cannot borrow books.
  */
 @Entity
 @Table(name = "member")
@@ -34,7 +34,7 @@ public class MemberEntity {
     @Column(name = "email", nullable = false, length = 254)
     private String email;
 
-    @Column(name = "active", nullable = false, updatable = false)
+    @Column(name = "active", nullable = false)
     private boolean active = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -50,5 +50,14 @@ public class MemberEntity {
     public void changeDetails(String fullName, String email) {
         this.fullName = Objects.requireNonNull(fullName, "fullName");
         this.email = Objects.requireNonNull(email, "email");
+    }
+
+    /** The member may no longer borrow; open loans can still be returned. */
+    public void deactivate() {
+        active = false;
+    }
+
+    public void activate() {
+        active = true;
     }
 }

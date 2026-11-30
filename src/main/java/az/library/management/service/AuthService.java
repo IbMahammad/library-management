@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
@@ -31,6 +32,8 @@ import java.util.Optional;
 @Slf4j
 @Service
 public class AuthService {
+
+    private static final int MAX_PASSWORD_BYTES = 72;
 
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -58,16 +61,32 @@ public class AuthService {
         if (limiter.isBlocked(clientIp, username)) {
             throw new ApiException(ErrorCode.TOO_MANY_ATTEMPTS);
         }
+        // BCrypt reads at most 72 bytes and throws for longer input; such a password can never be right.
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw failedLogin(clientIp, username);
+        }
         Optional<AppUserEntity> user = userRepository.findByUsername(username);
         // Always run exactly one BCrypt comparison, whether or not the user exists.
-        boolean passwordMatches = passwordEncoder.matches(request.password(), user.map(AppUserEntity::getPasswordHash).orElse(dummyHash));
+        String hash = dummyHash;
+        if (user.isPresent()) {
+            hash = user.get().getPasswordHash();
+        }
+        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
         if (user.isEmpty() || !passwordMatches || !user.get().isEnabled()) {
-            limiter.recordFailure(clientIp, username);
-            log.info("Failed login for username '{}' from {}", username, clientIp);
-            throw new ApiException(ErrorCode.UNAUTHORIZED);
+            throw failedLogin(clientIp, username);
         }
         limiter.recordSuccess(clientIp, username);
         return new LoginResponse(issueToken(user.get()), "Bearer", properties.jwtTtl().toSeconds());
+    }
+
+    /**
+     * Counts the failure for the limiter and builds the 401. Only the IP is logged: the username is text typed by the
+     * client and could forge extra log lines (log injection).
+     */
+    private ApiException failedLogin(String clientIp, String username) {
+        limiter.recordFailure(clientIp, username);
+        log.info("Failed login from {}", clientIp);
+        return new ApiException(ErrorCode.UNAUTHORIZED);
     }
 
     private String issueToken(AppUserEntity user) {

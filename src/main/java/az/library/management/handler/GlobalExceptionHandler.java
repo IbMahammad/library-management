@@ -1,7 +1,6 @@
 package az.library.management.handler;
 
 import az.library.management.exceptions.ApiException;
-import az.library.management.exceptions.CommitFailedException;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.response.ErrorResponse;
 import az.library.management.model.response.ErrorResponse.FieldViolation;
@@ -38,16 +37,17 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
- * Turns every exception into an RFC 9457 {@code application/problem+json} body with a stable {@code code} and a
- * localised {@code detail}. Bodies never contain exception messages, SQL, constraint names or stack traces.
+ * Turns every exception into an {@link ErrorResponse} with a stable {@code code} and a localised {@code message}.
+ * Bodies never contain exception messages, SQL, constraint names or stack traces.
  */
 @Hidden
 @Slf4j
@@ -68,15 +68,18 @@ public class GlobalExceptionHandler {
             "fk_book_author_author", ErrorCode.AUTHOR_HAS_BOOKS);
 
     private final MessageSource messageSource;
+    private final Clock clock;
 
     // ------------------------------------------------------------------ business outcomes (404 / 409)
+    // Thrown on purpose by services and entities; the ErrorCode already knows its status and message.
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-        return problem(ex.getErrorCode(), request, null);
+        return errorResponse(ex.getErrorCode(), request, null);
     }
 
     // ------------------------------------------------------------------ invalid input (400)
+    // The client sent something we cannot accept; the errors list names the fields so it can be fixed.
 
     /** {@code @Valid} request body. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -85,25 +88,34 @@ public class GlobalExceptionHandler {
         for (FieldError error : ex.getBindingResult().getFieldErrors()) {
             errors.add(new FieldViolation(error.getField(), error.getDefaultMessage()));
         }
-        return problem(ErrorCode.VALIDATION_FAILED, request, errors);
+        return errorResponse(ErrorCode.VALIDATION_FAILED, request, errors);
     }
 
     /** Constraints on path/query parameters (INVALID_PARAMETER), or on a body of such a method (VALIDATION_FAILED). */
     @ExceptionHandler(HandlerMethodValidationException.class)
     ResponseEntity<ErrorResponse> handleMethodValidation(HandlerMethodValidationException ex, HttpServletRequest request) {
         List<FieldViolation> errors = new ArrayList<>();
-        boolean body = false;
+        boolean bodyFailed = false;
         for (var result : ex.getParameterValidationResults()) {
             var parameter = result.getMethodParameter();
-            body |= parameter.hasParameterAnnotation(RequestBody.class);
+            if (parameter.hasParameterAnnotation(RequestBody.class)) {
+                bodyFailed = true;
+            }
             String name = parameterName(parameter.getParameterAnnotation(PathVariable.class),
                     parameter.getParameterAnnotation(RequestParam.class), parameter.getParameterName());
             for (MessageSourceResolvable error : result.getResolvableErrors()) {
-                String field = error instanceof FieldError fieldError ? fieldError.getField() : name;
+                String field = name;
+                if (error instanceof FieldError fieldError) {
+                    field = fieldError.getField();
+                }
                 errors.add(new FieldViolation(field, error.getDefaultMessage()));
             }
         }
-        return problem(body ? ErrorCode.VALIDATION_FAILED : ErrorCode.INVALID_PARAMETER, request, errors);
+        ErrorCode code = ErrorCode.INVALID_PARAMETER;
+        if (bodyFailed) {
+            code = ErrorCode.VALIDATION_FAILED;
+        }
+        return errorResponse(code, request, errors);
     }
 
     /** Malformed JSON, unknown or server-owned properties, values of the wrong type, missing body. */
@@ -111,12 +123,18 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
         List<FieldViolation> errors = null;
         JacksonException jackson = findCause(ex, JacksonException.class);
-        String path = jackson == null ? null : jsonPath(jackson);
+        String path = null;
+        if (jackson != null) {
+            path = jsonPath(jackson);
+        }
         if (path != null) {
-            String key = jackson instanceof UnrecognizedPropertyException ? "validation.unknownField" : "validation.invalidValue";
+            String key = "validation.invalidValue";
+            if (jackson instanceof UnrecognizedPropertyException) {
+                key = "validation.unknownField";
+            }
             errors = List.of(new FieldViolation(path, message(key, null)));
         }
-        return problem(ErrorCode.MALFORMED_REQUEST, request, errors);
+        return errorResponse(ErrorCode.MALFORMED_REQUEST, request, errors);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -124,36 +142,40 @@ public class GlobalExceptionHandler {
         Class<?> type = ex.getRequiredType();
         String reason;
         if (type != null && type.isEnum()) {
-            String allowed = Arrays.stream(type.getEnumConstants()).map(String::valueOf).collect(Collectors.joining(", "));
-            reason = message("validation.allowedValues", new Object[]{allowed});
+            List<String> allowed = new ArrayList<>();
+            for (Object constant : type.getEnumConstants()) {
+                allowed.add(String.valueOf(constant));
+            }
+            reason = message("validation.allowedValues", new Object[]{String.join(", ", allowed)});
         } else if (type == Long.class || type == long.class) {
-            reason = message("validation.positive", null);
+            reason = message("jakarta.validation.constraints.Positive.message", null);
         } else if (type == Integer.class || type == int.class) {
             reason = message("validation.integer", null);
         } else {
             reason = message("validation.invalidValue", null);
         }
-        return problem(ErrorCode.INVALID_PARAMETER, request, List.of(new FieldViolation(ex.getName(), reason)));
+        return errorResponse(ErrorCode.INVALID_PARAMETER, request, List.of(new FieldViolation(ex.getName(), reason)));
     }
 
     /** Other binding problems, e.g. a missing header. */
     @ExceptionHandler(ServletRequestBindingException.class)
     ResponseEntity<ErrorResponse> handleBinding(ServletRequestBindingException ex, HttpServletRequest request) {
-        return problem(ErrorCode.INVALID_PARAMETER, request, null);
+        return errorResponse(ErrorCode.INVALID_PARAMETER, request, null);
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
     ResponseEntity<ErrorResponse> handleMissingParameter(MissingServletRequestParameterException ex,
                                                            HttpServletRequest request) {
-        return problem(ErrorCode.INVALID_PARAMETER, request,
-                List.of(new FieldViolation(ex.getParameterName(), message("validation.required", null))));
+        return errorResponse(ErrorCode.INVALID_PARAMETER, request,
+                List.of(new FieldViolation(ex.getParameterName(), message("jakarta.validation.constraints.NotNull.message", null))));
     }
 
     // ------------------------------------------------------------------ HTTP protocol errors (404 / 405 / 406 / 415)
+    // Spring MVC throws these before a controller runs; they get the same JSON body as every other error.
 
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException ex, HttpServletRequest request) {
-        return problem(ErrorCode.RESOURCE_NOT_FOUND, request, null);
+        return errorResponse(ErrorCode.RESOURCE_NOT_FOUND, request, null);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
@@ -163,7 +185,7 @@ public class GlobalExceptionHandler {
         if (ex.getSupportedHttpMethods() != null) {
             headers.setAllow(ex.getSupportedHttpMethods());
         }
-        return problem(ErrorCode.METHOD_NOT_ALLOWED, request, null, headers);
+        return errorResponse(ErrorCode.METHOD_NOT_ALLOWED, request, null, headers);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -171,21 +193,22 @@ public class GlobalExceptionHandler {
                                                                HttpServletRequest request) {
         HttpHeaders headers = new HttpHeaders();
         headers.setAccept(ex.getSupportedMediaTypes());
-        return problem(ErrorCode.UNSUPPORTED_MEDIA_TYPE, request, null, headers);
+        return errorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE, request, null, headers);
     }
 
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     ResponseEntity<ErrorResponse> handleNotAcceptable(HttpMediaTypeNotAcceptableException ex, HttpServletRequest request) {
-        return problem(ErrorCode.NOT_ACCEPTABLE, request, null);
+        return errorResponse(ErrorCode.NOT_ACCEPTABLE, request, null);
     }
 
     // ------------------------------------------------------------------ everything else: database or bug (409 / 503 / 500)
+    // Unexpected exceptions: the database error code decides between conflict, "retry later" and a real bug.
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
         // Other Spring MVC client errors (e.g. ResponseStatusException) keep their 4xx meaning.
         if (ex instanceof org.springframework.web.ErrorResponse spring && spring.getStatusCode().is4xxClientError()) {
-            return problem(clientErrorCode(spring.getStatusCode().value()), request, null);
+            return errorResponse(clientErrorCode(spring.getStatusCode().value()), request, null);
         }
         ErrorCode code = classify(ex);
         if (code == ErrorCode.INTERNAL_ERROR) {
@@ -197,7 +220,7 @@ public class GlobalExceptionHandler {
         if (code == ErrorCode.CONCURRENCY_TIMEOUT) {
             headers.set(HttpHeaders.RETRY_AFTER, "1");
         }
-        return problem(code, request, null, headers);
+        return errorResponse(code, request, null, headers);
     }
 
     /**
@@ -205,33 +228,38 @@ public class GlobalExceptionHandler {
      * on where it was thrown).
      */
     static ErrorCode classify(Throwable ex) {
-        // The outcome of a failed COMMIT is unknown, so it is never reported as "rolled back, retry" (503).
-        if (findCause(ex, CommitFailedException.class) != null) {
-            return ErrorCode.INTERNAL_ERROR;
-        }
         SQLException sql = findCause(ex, SQLException.class);
-        String state = sql == null || sql.getSQLState() == null ? "" : sql.getSQLState();
-        return switch (state) {
-            // lock_timeout, statement_timeout, deadlock, serialization failure: rolled back, safe to retry
-            case "55P03", "57014", "40P01", "40001" -> ErrorCode.CONCURRENCY_TIMEOUT;
-            // unique / foreign-key violation: a business conflict if the constraint is one we know
-            case "23505", "23503", "23001" -> conflictFor(constraintName(sql));
-            default -> state.startsWith("08") || findCause(ex, CannotCreateTransactionException.class) != null
-                    ? ErrorCode.DATABASE_UNAVAILABLE   // connection lost or pool exhausted
-                    : ErrorCode.INTERNAL_ERROR;
-        };
+        String state = "";
+        if (sql != null && sql.getSQLState() != null) {
+            state = sql.getSQLState();
+        }
+        // Deadlock or serialization failure: PostgreSQL rolled the transaction back, so retrying is safe.
+        if (state.equals("40P01") || state.equals("40001")) {
+            return ErrorCode.CONCURRENCY_TIMEOUT;
+        }
+        // Unique or foreign-key violation: a business conflict if the constraint is one we know.
+        if (state.equals("23505") || state.equals("23503") || state.equals("23001")) {
+            return conflictFor(constraintName(sql));
+        }
+        // Connection lost (SQLState class 08) or no connection available from the pool.
+        if (state.startsWith("08") || findCause(ex, CannotCreateTransactionException.class) != null) {
+            return ErrorCode.DATABASE_UNAVAILABLE;
+        }
+        return ErrorCode.INTERNAL_ERROR;
     }
 
     private static ErrorCode conflictFor(String constraint) {
-        return constraint == null ? ErrorCode.INTERNAL_ERROR
-                : CONFLICT_CONSTRAINTS.getOrDefault(constraint, ErrorCode.INTERNAL_ERROR);
+        if (constraint == null) {
+            return ErrorCode.INTERNAL_ERROR;
+        }
+        return CONFLICT_CONSTRAINTS.getOrDefault(constraint, ErrorCode.INTERNAL_ERROR);
     }
 
     /** Read from the server's structured error fields, so it does not depend on the server's message language. */
     private static String constraintName(SQLException sql) {
-        if (sql instanceof PSQLException psql) {
+        if (sql instanceof PSQLException psql && psql.getServerErrorMessage() != null) {
             ServerErrorMessage message = psql.getServerErrorMessage();
-            return message == null ? null : message.getConstraint();
+            return message.getConstraint();
         }
         return null;
     }
@@ -248,24 +276,34 @@ public class GlobalExceptionHandler {
 
     // ------------------------------------------------------------------ building the body
 
-    private ResponseEntity<ErrorResponse> problem(ErrorCode code, HttpServletRequest request, List<FieldViolation> errors) {
-        return problem(code, request, errors, new HttpHeaders());
+    private ResponseEntity<ErrorResponse> errorResponse(ErrorCode code, HttpServletRequest request,
+                                                        List<FieldViolation> errors) {
+        return errorResponse(code, request, errors, new HttpHeaders());
     }
 
-    private ResponseEntity<ErrorResponse> problem(ErrorCode code, HttpServletRequest request, List<FieldViolation> errors,
-                                                    HttpHeaders headers) {
-        ErrorResponse body = ErrorResponse.of(code, request.getRequestURI(), message(code.messageKey(), null), sorted(errors));
+    private ResponseEntity<ErrorResponse> errorResponse(ErrorCode code, HttpServletRequest request,
+                                                        List<FieldViolation> errors, HttpHeaders headers) {
+        String text = message(code.messageKey(), null);
+        if (text == null) {
+            text = code.name();
+        }
+        if (errors != null) {
+            errors = sortedByField(errors);
+        }
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        ErrorResponse body = new ErrorResponse(code.status().value(), code.name(), text, request.getRequestURI(), now,
+                errors);
         headers.set(HttpHeaders.CONTENT_LANGUAGE, LocaleContextHolder.getLocale().toLanguageTag());
         // A preset Content-Type skips content negotiation, so the body is written even for e.g. Accept: text/html.
-        return ResponseEntity.status(code.status()).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(body);
+        return ResponseEntity.status(code.status()).headers(headers).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
-    private static List<FieldViolation> sorted(List<FieldViolation> errors) {
-        return errors == null ? null : errors.stream()
-                .sorted(Comparator.comparing(FieldViolation::field, Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparing(FieldViolation::message, Comparator.nullsFirst(Comparator.naturalOrder())))
-                .toList();
+    /** Sorted by field, then message, so the order is the same on every request. */
+    private static List<FieldViolation> sortedByField(List<FieldViolation> errors) {
+        List<FieldViolation> sorted = new ArrayList<>(errors);
+        sorted.sort(Comparator.comparing(FieldViolation::field, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(FieldViolation::message, Comparator.nullsFirst(Comparator.naturalOrder())));
+        return sorted;
     }
 
     /** Never throws: a missing key must not turn an error response into a second failure. */
@@ -293,7 +331,10 @@ public class GlobalExceptionHandler {
         StringBuilder path = new StringBuilder();
         for (JacksonException.Reference ref : ex.getPath()) {
             if (ref.getPropertyName() != null) {
-                path.append(path.isEmpty() ? "" : ".").append(ref.getPropertyName());
+                if (!path.isEmpty()) {
+                    path.append('.');
+                }
+                path.append(ref.getPropertyName());
             } else if (ref.getIndex() >= 0) {
                 path.append('[').append(ref.getIndex()).append(']');
             }
@@ -302,14 +343,23 @@ public class GlobalExceptionHandler {
             return null;
         }
         // Client-supplied names are echoed back, so cap them.
-        return path.length() > MAX_ECHOED_FIELD_LENGTH ? path.substring(0, MAX_ECHOED_FIELD_LENGTH) + "..." : path.toString();
+        if (path.length() > MAX_ECHOED_FIELD_LENGTH) {
+            return path.substring(0, MAX_ECHOED_FIELD_LENGTH) + "...";
+        }
+        return path.toString();
     }
 
+    /** The first exception of {@code type} in the cause chain, or null. */
     private static <T extends Throwable> T findCause(Throwable ex, Class<T> type) {
-        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
-            if (type.isInstance(t)) {
-                return type.cast(t);
+        Throwable current = ex;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
             }
+            if (current.getCause() == current) {
+                return null;
+            }
+            current = current.getCause();
         }
         return null;
     }

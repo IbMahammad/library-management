@@ -11,7 +11,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -65,7 +64,7 @@ class AuthorControllerTest extends WebSliceTestBase {
     void createRejectsMissingOrBlankName(String content) throws Exception {
         MvcResult result = mvc.perform(post("/api/authors").contentType(MediaType.APPLICATION_JSON).content(content))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field", hasItem("fullName")))
                 .andReturn();
@@ -79,7 +78,7 @@ class AuthorControllerTest extends WebSliceTestBase {
                         .content("{\"fullName\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("fullName"))
-                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq 255 simvoldan çox ola bilməz"));
+                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq və ya element sayı 0 ilə 255 arasında olmalıdır"));
     }
 
     @ParameterizedTest
@@ -101,12 +100,12 @@ class AuthorControllerTest extends WebSliceTestBase {
                         .content("{\"fullName\":\"ilyas əfəndiyev\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AUTHOR_ALREADY_EXISTS"))
-                .andExpect(jsonPath("$.detail").value("Bu adla müəllif artıq mövcuddur"))
+                .andExpect(jsonPath("$.message").value("Bu adla müəllif artıq mövcuddur"))
                 .andReturn();
         assertNoLeak(result);
         mvc.perform(post("/api/authors").header("Accept-Language", "en").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"ilyas əfəndiyev\"}"))
-                .andExpect(jsonPath("$.detail").value("An author with this name already exists"));
+                .andExpect(jsonPath("$.message").value("An author with this name already exists"));
     }
 
     // ------------------------------------------------------------------------------------------ GET
@@ -127,7 +126,7 @@ class AuthorControllerTest extends WebSliceTestBase {
         mvc.perform(get("/api/authors/9"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("AUTHOR_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Müəllif tapılmadı"));
+                .andExpect(jsonPath("$.message").value("Müəllif tapılmadı"));
     }
 
     @ParameterizedTest
@@ -153,7 +152,6 @@ class AuthorControllerTest extends WebSliceTestBase {
         verify(authorService).search(eq("ilyas"), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
-        assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @Test
@@ -213,14 +211,14 @@ class AuthorControllerTest extends WebSliceTestBase {
 
         MvcResult result = mvc.perform(delete("/api/authors/3"))
                 .andExpect(status().isConflict())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("AUTHOR_HAS_BOOKS"))
-                .andExpect(jsonPath("$.detail").value(
+                .andExpect(jsonPath("$.message").value(
                         "Müəllifin kitabları var, ona görə silinə bilməz. Əvvəlcə kitablardan müəllifi çıxarın"))
                 .andReturn();
         assertNoLeak(result);
         mvc.perform(delete("/api/authors/3").header("Accept-Language", "en"))
-                .andExpect(jsonPath("$.detail").value(
+                .andExpect(jsonPath("$.message").value(
                         "The author has books and cannot be deleted. Remove the author from those books first"));
     }
 }

@@ -31,7 +31,7 @@ public final class Db {
         this.database = database;
     }
 
-    public Connection connection() {
+    private Connection connection() {
         return database.newConnection();
     }
 

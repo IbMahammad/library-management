@@ -2,8 +2,6 @@ package az.library.management.acceptance;
 
 import az.library.management.support.AbstractAcceptanceIT;
 import az.library.management.support.ApiClient.Response;
-import az.library.management.support.LockBlocker;
-import az.library.management.support.Workers;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -11,7 +9,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Future;
 
 import static az.library.management.support.ApiClient.json;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,9 +53,9 @@ class AuthorIT extends AbstractAcceptanceIT {
         Response deleted = api.deleteAuthor(id);
         assertThat(deleted.status()).as("%s", deleted).isEqualTo(204);
         assertThat(deleted.body()).isEmpty();
-        assertProblem(api.getAuthor(id), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
-        assertProblem(api.deleteAuthor(id), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
-        assertProblem(api.renameAuthor(id, "X"), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
+        assertError(api.getAuthor(id), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
+        assertError(api.deleteAuthor(id), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
+        assertError(api.renameAuthor(id, "X"), 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
     }
 
     @Test
@@ -66,9 +63,9 @@ class AuthorIT extends AbstractAcceptanceIT {
         long qurban = api.createAuthor("Qurban Səid").id();
         long other = api.createAuthor("Yusif Vəzir Çəmənzəminli").id();
 
-        assertProblem(api.createAuthor("qurban səid"), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
-        assertProblem(api.createAuthor("  QURBAN Səid "), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
-        assertProblem(api.renameAuthor(other, "qurban SƏID"), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
+        assertError(api.createAuthor("qurban səid"), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
+        assertError(api.createAuthor("  QURBAN Səid "), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
+        assertError(api.renameAuthor(other, "qurban SƏID"), 409, "AUTHOR_ALREADY_EXISTS", AUTHOR_ALREADY_EXISTS_AZ);
 
         assertThat(db.queryStrings("SELECT full_name FROM author ORDER BY id"))
                 .as("nothing written").containsExactly("Qurban Səid", "Yusif Vəzir Çəmənzəminli");
@@ -84,10 +81,10 @@ class AuthorIT extends AbstractAcceptanceIT {
 
         assertThat(api.asMember(member).getAuthor(author).status()).isEqualTo(200);
         assertThat(api.asMember(member).get("/api/authors").status()).isEqualTo(200);
-        assertProblem(api.asMember(member).createAuthor("X"), 403, "FORBIDDEN", null);
-        assertProblem(api.asMember(member).renameAuthor(author, "X"), 403, "FORBIDDEN", null);
-        assertProblem(api.asMember(member).deleteAuthor(author), 403, "FORBIDDEN", null);
-        assertProblem(api.anonymous().get("/api/authors"), 401, "UNAUTHORIZED", null);
+        assertError(api.asMember(member).createAuthor("X"), 403, "FORBIDDEN", null);
+        assertError(api.asMember(member).renameAuthor(author, "X"), 403, "FORBIDDEN", null);
+        assertError(api.asMember(member).deleteAuthor(author), 403, "FORBIDDEN", null);
+        assertError(api.anonymous().get("/api/authors"), 401, "UNAUTHORIZED", null);
     }
 
     // ============================================================================================ delete rule
@@ -98,7 +95,7 @@ class AuthorIT extends AbstractAcceptanceIT {
         long replacement = db.author("Başqa Müəllif");
         long book = api.createBook("Köhnə kataloq", 1, author).id();
 
-        assertProblem(api.deleteAuthor(author), 409, "AUTHOR_HAS_BOOKS", AUTHOR_HAS_BOOKS_AZ);
+        assertError(api.deleteAuthor(author), 409, "AUTHOR_HAS_BOOKS", AUTHOR_HAS_BOOKS_AZ);
         assertThat(api.getAuthor(author).status()).as("still present").isEqualTo(200);
 
         assertThat(api.updateBook(book, "Köhnə kataloq", List.of(replacement), null).status()).isEqualTo(200);
@@ -126,7 +123,7 @@ class AuthorIT extends AbstractAcceptanceIT {
         Response response = api.post("/api/books", json("title", "T", "authorIds", List.of(known, 999_999L),
                 "totalCopies", 1));
 
-        assertProblem(response, 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
+        assertError(response, 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
         assertThat(db.countRows("book")).isZero();
         assertThat(db.countRows("book_author")).isZero();
     }
@@ -191,44 +188,6 @@ class AuthorIT extends AbstractAcceptanceIT {
         assertThat(ids(both)).containsExactly(nino, olum, kur);
         assertThat(both.json().path("totalElements").asLong()).isEqualTo(3);
         assertThat(api.asMember(db.member()).get("/api/books?q=ilyas").json().path("totalElements").asLong()).isOne();
-    }
-
-    // ============================================================================================ races
-
-    @Test
-    void deleteWaitsForABookBeingLinkedToTheAuthorAndThenRefuses() throws Exception {
-        long author = db.author("Naməlum Müəllif");
-        long book = db.book(1);
-        Response response;
-        try (LockBlocker blocker = new LockBlocker(DATABASE); Workers workers = new Workers(1)) {
-            // An uncommitted link: its foreign-key check holds FOR KEY SHARE on the author row.
-            blocker.execute("INSERT INTO book_author (book_id, author_id) VALUES (?, ?)", book, author);
-            Future<Response> deleting = workers.submit(() -> api.deleteAuthor(author));
-            blocker.awaitWaiters(1, List.of(deleting));
-            blocker.commit();
-            response = workers.result(deleting);
-        }
-
-        // The delete's FOR UPDATE waited, then its check saw the committed link.
-        assertProblem(response, 409, "AUTHOR_HAS_BOOKS", AUTHOR_HAS_BOOKS_AZ);
-        assertThat(db.queryLong("SELECT count(*) FROM author WHERE id = ?", author)).isOne();
-    }
-
-    @Test
-    void linkingWaitsForAnAuthorBeingDeletedAndThenReports404() throws Exception {
-        long author = db.author("Naməlum Müəllif");
-        Response response;
-        try (LockBlocker blocker = new LockBlocker(DATABASE); Workers workers = new Workers(1)) {
-            blocker.execute("DELETE FROM author WHERE id = ?", author);
-            Future<Response> creating = workers.submit(() -> api.createBook("T", 1, author));
-            blocker.awaitWaiters(1, List.of(creating));
-            blocker.commit();
-            response = workers.result(creating);
-        }
-
-        // The FOR KEY SHARE lock waited; after the commit the row is gone, so the book is refused cleanly (not a 500).
-        assertProblem(response, 404, "AUTHOR_NOT_FOUND", AUTHOR_NOT_FOUND_AZ);
-        assertThat(db.countRows("book")).isZero();
     }
 
     // ============================================================================================ helpers

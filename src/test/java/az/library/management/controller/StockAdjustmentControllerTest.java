@@ -11,7 +11,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -101,9 +100,9 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
         String[] parts = spec.split("\\|");
         MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.instance").value(URL))
+                .andExpect(jsonPath("$.path").value(URL))
                 .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
                 .andReturn();
         assertNoLeak(result);
@@ -124,23 +123,7 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("reason"))
-                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq 500 simvoldan çox ola bilməz"));
-        verify(stockService, never()).adjust(anyLong(), any());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"u0000", "u0007", "t", "n", "ud800"})
-    void adjustWithControlCharacterOrLoneSurrogateInReasonIsRejected(String escape) throws Exception {
-        // A JSON escape sequence, so the parser accepts it and the SAFE_TEXT rule has to reject it.
-        String reason = "Bad" + BS + escape + "Reason";
-        MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("WITHDRAW", 1, reason)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].field").value("reason"))
-                .andExpect(jsonPath("$.errors[0].message")
-                        .value("İcazə verilməyən simvollar var (idarəetmə simvolları və ya yanlış Unicode)"))
-                .andReturn();
-        assertNoLeak(result);
+                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq və ya element sayı 0 ilə 500 arasında olmalıdır"));
         verify(stockService, never()).adjust(anyLong(), any());
     }
 
@@ -182,13 +165,12 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
 
         MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("WITHDRAW", 9, "r")))
                 .andExpect(status().isConflict())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("Content-Language", "az"))
                 .andExpect(jsonPath("$.code").value("NOT_ENOUGH_AVAILABLE_COPIES"))
-                .andExpect(jsonPath("$.type").value("urn:library:error:NOT_ENOUGH_AVAILABLE_COPIES"))
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.detail").value("Rəfdə bu qədər əlçatan nüsxə yoxdur"))
-                .andExpect(jsonPath("$.instance").value(URL))
+                .andExpect(jsonPath("$.message").value("Rəfdə bu qədər əlçatan nüsxə yoxdur"))
+                .andExpect(jsonPath("$.path").value(URL))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -202,7 +184,7 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Language", "en"))
                 .andExpect(jsonPath("$.code").value("NOT_ENOUGH_AVAILABLE_COPIES"))
-                .andExpect(jsonPath("$.detail").value("There are not enough available copies on the shelf"));
+                .andExpect(jsonPath("$.message").value("There are not enough available copies on the shelf"));
     }
 
     @Test
@@ -212,7 +194,7 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
         MvcResult result = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("ADD", 10_000, "r")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TOTAL_COPIES_LIMIT_EXCEEDED"))
-                .andExpect(jsonPath("$.detail").value("Kitabın ümumi nüsxə sayı 10000-dən çox ola bilməz"))
+                .andExpect(jsonPath("$.message").value("Kitabın ümumi nüsxə sayı 10000-dən çox ola bilməz"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -254,7 +236,6 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
         verify(stockService).listForBook(eq(1L), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(10);
-        assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @Test
@@ -280,15 +261,14 @@ class StockAdjustmentControllerTest extends WebSliceTestBase {
         assertNoLeak(result);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"size=0", "size=101", "page=-1", "page=100001"})
-    void historyWithInvalidPagingIsInvalidParameter(String query) throws Exception {
-        String[] kv = query.split("=");
-        mvc.perform(get(URL).param(kv[0], kv[1]))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
-                .andExpect(jsonPath("$.errors[0].field").value(kv[0]));
-        verify(stockService, never()).listForBook(anyLong(), any());
+    @Test
+    void historyPageSizeIsCappedAt100() throws Exception {
+        given(stockService.listForBook(eq(1L), any())).willReturn(new PageResponse<>(List.of(), 0, 100, 0, 0));
+        mvc.perform(get(URL).param("size", "500"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(stockService).listForBook(eq(1L), captor.capture());
+        assertThat(captor.getValue().getPageSize()).isEqualTo(100);
     }
 
     @Test

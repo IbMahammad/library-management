@@ -5,7 +5,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 
 /**
  * Security settings under {@code library.security.*}. The constructor rejects a missing or short JWT secret, so the
@@ -13,7 +12,6 @@ import java.util.List;
  *
  * @param jwtSecret          HMAC key for signing tokens (env JWT_SECRET), at least 32 bytes
  * @param jwtTtl             how long a token is valid (default 1 hour)
- * @param corsAllowedOrigins browser origins allowed to call the API; empty = no cross-origin access
  * @param maxLoginFailures   failed logins per IP and username before 429 (default 5)
  * @param loginFailureWindow how long failed logins are remembered (default 15 minutes)
  */
@@ -21,7 +19,6 @@ import java.util.List;
 public record SecurityProperties(
         String jwtSecret,
         @DefaultValue("1h") Duration jwtTtl,
-        @DefaultValue List<String> corsAllowedOrigins,
         @DefaultValue("5") int maxLoginFailures,
         @DefaultValue("15m") Duration loginFailureWindow) {
 

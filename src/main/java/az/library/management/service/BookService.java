@@ -2,6 +2,7 @@ package az.library.management.service;
 
 import az.library.management.exceptions.ApiException;
 import az.library.management.exceptions.ErrorCode;
+import az.library.management.mapper.BookMapper;
 import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.entity.BookEntity;
 import az.library.management.model.request.BookCreateRequest;
@@ -17,25 +18,20 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Catalogue administration: create, search, edit, archive and delete books. Every change that reads before writing
- * locks the book row first (the same lock lending takes), so it never interleaves with a borrow or return of that book.
+ * Catalogue administration: create, search, edit, archive and delete books. Every change loads the book with
+ * {@code findByIdForUpdate} (the same lock lending takes). Hibernate writes every column of a changed entity, so
+ * without the lock an edit could write back an old stock value over a concurrent borrow.
  *
  * <p>A duplicate ISBN is rejected by the unique constraint {@code uq_book_isbn}; GlobalExceptionHandler maps it to
  * 409 BOOK_ISBN_ALREADY_EXISTS. That also covers two requests racing for the same ISBN.
- *
- * <p>Authors are referenced by id. Before a book is linked to them they are locked {@code FOR KEY SHARE}, so an author
- * cannot be deleted halfway through (see AuthorRepository and AuthorService.delete).
  */
 @Service
 @RequiredArgsConstructor
@@ -46,104 +42,95 @@ public class BookService {
     private final LoanRepository loanRepository;
     private final StockAdjustmentRepository adjustmentRepository;
     private final Clock clock;
+    private final BookMapper bookMapper;
 
     @Transactional
     public BookResponse create(BookCreateRequest request) {
-        Set<AuthorEntity> authors = findAndLockAuthors(request.authorIds());
+        Set<AuthorEntity> authors = findAuthors(request.authorIds());
         BookEntity book = new BookEntity(request.title().strip(), authors, request.isbn(), request.totalCopies(),
                 clock.instant());
-        return toResponse(bookRepository.saveAndFlush(book));
+        return bookMapper.toResponse(bookRepository.saveAndFlush(book));
     }
 
     @Transactional(readOnly = true)
     public BookResponse get(long id, CurrentUser user) {
-        return bookRepository.findById(id)
-                // Members only see the catalogue that can be borrowed: an archived book does not exist for them.
-                .filter(book -> user.isLibrarian() || !book.isArchived())
-                .map(BookService::toResponse)
-                .orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        BookEntity book = bookRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        // Members only see the catalogue that can be borrowed: an archived book does not exist for them.
+        if (book.isArchived() && !user.isLibrarian()) {
+            throw new ApiException(ErrorCode.BOOK_NOT_FOUND);
+        }
+        return bookMapper.toResponse(book);
     }
 
     /**
-     * {@code query} matches title, author or ISBN (hyphens ignored); null filters are not applied. Members always get
-     * only books that are not archived.
+     * {@code query} matches title, author or ISBN; a blank query lists every book. Members always get only books that
+     * are not archived.
      */
     @Transactional(readOnly = true)
     public PageResponse<BookResponse> search(String query, Boolean archived, CurrentUser user, Pageable pageable) {
         if (!user.isLibrarian()) {
             archived = false;
         }
-        String text = LikePatterns.contains(query);
-        Page<BookEntity> page = text == null
-                ? bookRepository.findAllFiltered(archived, pageable)
-                : bookRepository.searchByText(text, LikePatterns.contains(query.replace("-", "")), archived, pageable);
-        return PageResponse.from(page, BookService::toResponse);
+        Page<BookEntity> page;
+        if (query == null || query.isBlank()) {
+            page = bookRepository.findAllFiltered(archived, PageResponse.orderedById(pageable));
+        } else {
+            page = bookRepository.search(query.strip(), archived, PageResponse.orderedById(pageable));
+        }
+        return PageResponse.from(page, bookMapper::toResponse);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional
     public BookResponse update(long id, BookUpdateRequest request) {
-        bookRepository.lockById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
-        Set<AuthorEntity> authors = findAndLockAuthors(request.authorIds());
-        // Loaded after the lock, so this is the latest version. Dirty checking writes only title and isbn, and only
-        // the book_author rows that really changed.
-        BookEntity book = bookRepository.findById(id).orElseThrow();
+        BookEntity book = lockBook(id);
+        Set<AuthorEntity> authors = findAuthors(request.authorIds());
         book.changeDetails(request.title().strip(), request.isbn());
         book.replaceAuthors(authors);
-        return toResponse(bookRepository.saveAndFlush(book));
+        return bookMapper.toResponse(bookRepository.saveAndFlush(book));
     }
 
     @Transactional
     public BookResponse archive(long id) {
-        return setArchived(id, true);
+        BookEntity book = lockBook(id);
+        book.archive();
+        return bookMapper.toResponse(bookRepository.saveAndFlush(book));
     }
 
     @Transactional
     public BookResponse reactivate(long id) {
-        return setArchived(id, false);
+        BookEntity book = lockBook(id);
+        book.reactivate();
+        return bookMapper.toResponse(bookRepository.saveAndFlush(book));
     }
 
-    /** Only a book without loans or stock adjustments can be deleted; otherwise it must be archived. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    /**
+     * Only a book without loans or stock adjustments can be deleted; otherwise it must be archived. If a loan is
+     * created at the same moment, the foreign key fk_loan_book stops the delete and the client still gets 409.
+     */
+    @Transactional
     public void delete(long id) {
-        // While we hold the lock no borrow or adjustment of this book can start, so the check stays true.
-        bookRepository.lockById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        BookEntity book = bookRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
         if (loanRepository.existsByBookId(id) || adjustmentRepository.existsByBookId(id)) {
             throw new ApiException(ErrorCode.BOOK_HAS_HISTORY);
         }
-        RowCounts.requireExactlyOne(bookRepository.deleteBook(id), "delete book " + id);
+        bookRepository.delete(book);
+        // Flush now, so a foreign-key error is raised inside this method and not later during the commit.
+        bookRepository.flush();
     }
 
-    private BookResponse setArchived(long id, boolean archived) {
-        // One UPDATE: it waits for a borrow holding the book's lock, and a later borrow sees the new flag.
-        if (bookRepository.setArchived(id, archived) == 0) {
-            throw new ApiException(ErrorCode.BOOK_NOT_FOUND);
-        }
-        return toResponse(bookRepository.findById(id).orElseThrow());
+    private BookEntity lockBook(long id) {
+        return bookRepository.findByIdForUpdate(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
     }
 
     /**
      * Loads the requested authors, or fails with 404 AUTHOR_NOT_FOUND if any id does not exist. {@code authorIds} is a
      * Set, so a duplicate id in the request has already collapsed into one.
      */
-    private Set<AuthorEntity> findAndLockAuthors(Set<Long> authorIds) {
-        // Lock first, then load: once locked, an author cannot be deleted until this transaction ends.
-        List<Long> existingIds = authorRepository.lockExistingIds(authorIds);
-        if (existingIds.size() != authorIds.size()) {
+    private Set<AuthorEntity> findAuthors(Set<Long> authorIds) {
+        List<AuthorEntity> authors = authorRepository.findAllById(authorIds);
+        if (authors.size() != authorIds.size()) {
             throw new ApiException(ErrorCode.AUTHOR_NOT_FOUND);
         }
-        return new HashSet<>(authorRepository.findAllById(existingIds));
-    }
-
-    /** Must run inside the transaction: reading the lazy authors needs the open persistence context. */
-    static BookResponse toResponse(BookEntity book) {
-        // Sorted by id so the JSON order is stable (a Set has no order of its own).
-        List<AuthorEntity> sortedAuthors = new ArrayList<>(book.getAuthors());
-        sortedAuthors.sort(Comparator.comparing(AuthorEntity::getId));
-        List<BookResponse.BookAuthor> authors = new ArrayList<>();
-        for (AuthorEntity author : sortedAuthors) {
-            authors.add(new BookResponse.BookAuthor(author.getId(), author.getFullName()));
-        }
-        return new BookResponse(book.getId(), book.getTitle(), authors, book.getIsbn(),
-                book.getTotalCopies(), book.getAvailableCopies(), book.isArchived(), book.getCreatedAt());
+        return new HashSet<>(authors);
     }
 }

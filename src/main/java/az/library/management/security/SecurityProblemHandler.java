@@ -1,6 +1,5 @@
 package az.library.management.security;
 
-import az.library.management.config.LocaleConfig.AcceptLanguageLocaleResolver;
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,13 +13,17 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.LocaleResolver;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
 /**
- * Writes 401 UNAUTHORIZED (no or invalid token) and 403 FORBIDDEN (wrong role) in the same RFC 9457 format as every
+ * Writes 401 UNAUTHORIZED (no or invalid token) and 403 FORBIDDEN (wrong role) in the same JSON format as every
  * other error. Needed because these happen in the security filter chain, before Spring MVC and its exception handler.
  */
 @Component
@@ -29,6 +32,8 @@ public class SecurityProblemHandler implements AuthenticationEntryPoint, AccessD
 
     private final MessageSource messageSource;
     private final JsonMapper jsonMapper;
+    private final LocaleResolver localeResolver;
+    private final Clock clock;
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException ex)
@@ -44,11 +49,14 @@ public class SecurityProblemHandler implements AuthenticationEntryPoint, AccessD
     }
 
     private void write(HttpServletRequest request, HttpServletResponse response, ErrorCode code) throws IOException {
-        Locale locale = AcceptLanguageLocaleResolver.resolve(request.getHeader(HttpHeaders.ACCEPT_LANGUAGE));
-        String detail = messageSource.getMessage(code.messageKey(), null, code.name(), locale);
+        Locale locale = localeResolver.resolveLocale(request);
+        String message = messageSource.getMessage(code.messageKey(), null, code.name(), locale);
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        ErrorResponse body = new ErrorResponse(code.status().value(), code.name(), message, request.getRequestURI(),
+                now, null);
         response.setStatus(code.status().value());
-        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setHeader(HttpHeaders.CONTENT_LANGUAGE, locale.toLanguageTag());
-        jsonMapper.writeValue(response.getOutputStream(), ErrorResponse.of(code, request.getRequestURI(), detail, null));
+        jsonMapper.writeValue(response.getOutputStream(), body);
     }
 }

@@ -17,8 +17,8 @@ Folders: **Auth** → **Books** → **Members** → **Loans** → **Security neg
 - "Login as librarian" and "Login as member" store `librarianToken` and `memberToken` in the environment. Every
   request uses `Bearer {{librarianToken}}` (collection auth) unless it says otherwise; member requests override it
   with `{{memberToken}}`.
-- Every request checks the status code and the key fields; errors are checked for `application/problem+json` and the
-  exact `code` (and the Azerbaijani/English `detail` where the business rules name it).
+- Every request checks the status code and the key fields; errors are checked for `application/json`, the exact
+  `code` and `status` (and the Azerbaijani/English `message` where the business rules name it).
 - Negative cases: no or invalid token → 401, member on an admin endpoint → 403, member borrowing for another member
   → 403, member returning someone else's loan → 403, 0-stock book → 409 `BOOK_UNAVAILABLE`, 4th loan → 409
   `LOAN_LIMIT_REACHED`, double return → 409 `LOAN_ALREADY_RETURNED`, archived book → 409 `BOOK_ARCHIVED`, inactive

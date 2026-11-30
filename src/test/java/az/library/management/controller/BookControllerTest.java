@@ -7,11 +7,11 @@ import az.library.management.model.request.BookCreateRequest;
 import az.library.management.model.response.PageResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,10 +22,8 @@ import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
-import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -105,11 +103,10 @@ class BookControllerTest extends WebSliceTestBase {
         String[] parts = spec.split("\\|");
         var result = mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.type").value("urn:library:error:VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.instance").value("/api/books"))
+                .andExpect(jsonPath("$.path").value("/api/books"))
                 .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
                 .andReturn();
         assertNoLeak(result);
@@ -126,9 +123,9 @@ class BookControllerTest extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors", hasSize(2)))
                 .andExpect(jsonPath("$.errors[0].field").value("authorIds"))
-                .andExpect(jsonPath("$.errors[0].message").value("Ən azı 1, ən çox 10 element olmalıdır"))
+                .andExpect(jsonPath("$.errors[0].message").value("Uzunluq və ya element sayı 1 ilə 10 arasında olmalıdır"))
                 .andExpect(jsonPath("$.errors[1].field").value("title"))
-                .andExpect(jsonPath("$.errors[1].message").value("Uzunluq 255 simvoldan çox ola bilməz"));
+                .andExpect(jsonPath("$.errors[1].message").value("Uzunluq və ya element sayı 0 ilə 255 arasında olmalıdır"));
     }
 
     @ParameterizedTest
@@ -161,9 +158,9 @@ class BookControllerTest extends WebSliceTestBase {
         var result = mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"authorIds\":[999],\"totalCopies\":1}"))
                 .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("AUTHOR_NOT_FOUND"))
-                .andExpect(jsonPath("$.detail").value("Müəllif tapılmadı"))
+                .andExpect(jsonPath("$.message").value("Müəllif tapılmadı"))
                 .andReturn();
         assertNoLeak(result);
     }
@@ -190,7 +187,7 @@ class BookControllerTest extends WebSliceTestBase {
         var result = mvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"T\",\"authorIds\":[1],\"totalCopies\":5,\"" + property + "\":" + value + "}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
                 .andExpect(jsonPath("$.errors[0].field").value(property))
                 .andExpect(jsonPath("$.errors[0].message")
@@ -226,7 +223,7 @@ class BookControllerTest extends WebSliceTestBase {
     void nonJsonContentTypeIs415() throws Exception {
         mvc.perform(post("/api/books").contentType(MediaType.TEXT_PLAIN).content("title=T"))
                 .andExpect(status().isUnsupportedMediaType())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
     }
 
@@ -243,7 +240,7 @@ class BookControllerTest extends WebSliceTestBase {
     void invalidPathIdIsInvalidParameter(String id) throws Exception {
         var result = mvc.perform(get("/api/books/" + id))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"))
                 .andExpect(jsonPath("$.errors[0].message").value("Müsbət tam ədəd olmalıdır"))
@@ -265,11 +262,10 @@ class BookControllerTest extends WebSliceTestBase {
         verify(bookService).search(isNull(), isNull(), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isZero();
         assertThat(captor.getValue().getPageSize()).isEqualTo(20);
-        assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @Test
-    void listIgnoresClientSortAndKeepsIdOrder() throws Exception {
+    void listPassesPageAndSizeToTheService() throws Exception {
         given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(), 2, 100, 0, 0));
         mvc.perform(get("/api/books").param("page", "2").param("size", "100").param("sort", "title,desc"))
                 .andExpect(status().isOk());
@@ -277,18 +273,19 @@ class BookControllerTest extends WebSliceTestBase {
         verify(bookService).search(isNull(), isNull(), any(), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(100);
-        assertThat(captor.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"size=0", "size=101", "size=-5", "page=-1", "page=10000001", "page=100001", "size=abc", "page=x"})
-    void invalidPagingIsInvalidParameter(String query) throws Exception {
-        String[] kv = query.split("=");
-        mvc.perform(get("/api/books").param(kv[0], kv[1]))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
-                .andExpect(jsonPath("$.errors[0].field").value(kv[0]))
-                .andExpect(jsonPath("$.errors[0].message", not(containsString("{"))));
-        verify(bookService, never()).search(any(), any(), any(), any());
+    /** Spring's Pageable support corrects out-of-range values instead of rejecting them. */
+    @ParameterizedTest(name = "page={0}, size={1} -> page {2}, size {3}")
+    @CsvSource({"-1, 20, 0, 20", "0, 101, 0, 100", "0, 0, 0, 20", "x, abc, 0, 20"})
+    void outOfRangePagingIsCorrectedNotRejected(String page, String size, int expectedPage, int expectedSize)
+            throws Exception {
+        given(bookService.search(any(), any(), any(), any())).willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        mvc.perform(get("/api/books").param("page", page).param("size", size))
+                .andExpect(status().isOk());
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(bookService).search(isNull(), isNull(), any(), captor.capture());
+        assertThat(captor.getValue().getPageNumber()).isEqualTo(expectedPage);
+        assertThat(captor.getValue().getPageSize()).isEqualTo(expectedSize);
     }
 }

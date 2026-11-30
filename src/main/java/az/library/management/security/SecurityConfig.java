@@ -19,14 +19,10 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 /**
  * Stateless JWT security: who may call which endpoint (the URL rules below), how tokens are signed and checked
@@ -46,7 +42,6 @@ public class SecurityConfig {
         http
                 // Bearer tokens are not sent automatically by browsers, so there is no CSRF risk to protect against.
                 .csrf(AbstractHttpConfigurer::disable)
-                .cors(cors -> { })
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -107,19 +102,5 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
-    }
-
-    /** Cross-origin browser access only for the configured origins; none by default. */
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource(SecurityProperties properties) {
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        if (!properties.corsAllowedOrigins().isEmpty()) {
-            CorsConfiguration cors = new CorsConfiguration();
-            cors.setAllowedOrigins(properties.corsAllowedOrigins());
-            cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
-            cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept-Language"));
-            source.registerCorsConfiguration("/api/**", cors);
-        }
-        return source;
     }
 }

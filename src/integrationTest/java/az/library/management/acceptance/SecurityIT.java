@@ -8,8 +8,6 @@ import az.library.management.support.TestTokens;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
-import java.net.http.HttpRequest;
-
 import static az.library.management.support.ApiClient.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,7 +35,7 @@ class SecurityIT extends AbstractAcceptanceIT {
         assertThat(response.json().path("expiresIn").asLong()).isEqualTo(3600);
         ApiClient asAysel = api.withToken(response.text("accessToken"));
         assertThat(asAysel.get("/api/members/me").json().path("id").asLong()).isEqualTo(member);
-        assertProblem(asAysel.get("/api/members"), 403, "FORBIDDEN", "Bu əməliyyat üçün icazəniz yoxdur");
+        assertError(asAysel.get("/api/members"), 403, "FORBIDDEN", "Bu əməliyyat üçün icazəniz yoxdur");
     }
 
     @Test
@@ -50,7 +48,7 @@ class SecurityIT extends AbstractAcceptanceIT {
         Response disabled = login("disabled", PASSWORD);
 
         for (Response response : new Response[]{wrongPassword, unknownUser, disabled}) {
-            assertProblem(response, 401, "UNAUTHORIZED", wrongPassword.detail());
+            assertError(response, 401, "UNAUTHORIZED", wrongPassword.message());
         }
     }
 
@@ -61,14 +59,14 @@ class SecurityIT extends AbstractAcceptanceIT {
             assertThat(login("guessed", "wrong-" + i).status()).isEqualTo(401);
         }
 
-        assertProblem(login("guessed", PASSWORD), 429, "TOO_MANY_ATTEMPTS", null);
+        assertError(login("guessed", PASSWORD), 429, "TOO_MANY_ATTEMPTS", null);
     }
 
     @Test
     void missingInvalidOrExpiredTokensAre401() {
-        assertProblem(api.anonymous().get("/api/books"), 401, "UNAUTHORIZED", null);
-        assertProblem(api.withToken("not-a-jwt").get("/api/books"), 401, "UNAUTHORIZED", null);
-        assertProblem(api.withToken(TestTokens.expiredLibrarian()).get("/api/books"), 401, "UNAUTHORIZED", null);
+        assertError(api.anonymous().get("/api/books"), 401, "UNAUTHORIZED", null);
+        assertError(api.withToken("not-a-jwt").get("/api/books"), 401, "UNAUTHORIZED", null);
+        assertError(api.withToken(TestTokens.expiredLibrarian()).get("/api/books"), 401, "UNAUTHORIZED", null);
         // Public endpoints need no token.
         assertThat(api.anonymous().get("/actuator/health").status()).isEqualTo(200);
         assertThat(api.anonymous().get("/v3/api-docs").status()).isEqualTo(200);
@@ -82,10 +80,10 @@ class SecurityIT extends AbstractAcceptanceIT {
         long othersLoan = db.activeLoan(book, other);
         ApiClient asAysel = api.asMember(aysel);
 
-        assertProblem(asAysel.borrow(book, other), 403, "FORBIDDEN", null);
-        assertProblem(asAysel.returnLoan(othersLoan), 403, "FORBIDDEN", null);
-        assertProblem(asAysel.getLoan(othersLoan), 403, "FORBIDDEN", null);
-        assertProblem(asAysel.get("/api/loans?memberId=" + other), 403, "FORBIDDEN", null);
+        assertError(asAysel.borrow(book, other), 403, "FORBIDDEN", null);
+        assertError(asAysel.returnLoan(othersLoan), 403, "FORBIDDEN", null);
+        assertError(asAysel.getLoan(othersLoan), 403, "FORBIDDEN", null);
+        assertError(asAysel.get("/api/loans?memberId=" + other), 403, "FORBIDDEN", null);
         assertThat(db.availableCopies(book)).as("nothing changed").isEqualTo(1);
 
         Response own = asAysel.borrow(book, aysel);
@@ -102,24 +100,14 @@ class SecurityIT extends AbstractAcceptanceIT {
         ApiClient asMember = api.asMember(db.member());
 
         assertThat(asMember.getBook(visible).status()).isEqualTo(200);
-        assertProblem(asMember.getBook(archived), 404, "BOOK_NOT_FOUND", null);
+        assertError(asMember.getBook(archived), 404, "BOOK_NOT_FOUND", null);
         // The archived filter is ignored for members: they always get only the books that can be borrowed.
         Response list = asMember.get("/api/books?archived=true");
         assertThat(list.json().path("totalElements").asLong()).isEqualTo(1);
         assertThat(list.json().path("content").get(0).path("id").asLong()).isEqualTo(visible);
-        assertProblem(asMember.archiveBook(visible), 403, "FORBIDDEN", null);
-        assertProblem(asMember.createBook("T", 1, db.author("A")), 403, "FORBIDDEN", null);
-        assertProblem(asMember.adjustStock(visible, "ADD", 1, "x"), 403, "FORBIDDEN", null);
-    }
-
-    @Test
-    void crossOriginRequestsAreNotAllowedByDefault() {
-        Response preflight = api.send(api.request("/api/books", null)
-                .header("Origin", "https://evil.example")
-                .header("Access-Control-Request-Method", "POST")
-                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
-
-        assertThat(preflight.header("Access-Control-Allow-Origin")).isNull();
+        assertError(asMember.archiveBook(visible), 403, "FORBIDDEN", null);
+        assertError(asMember.createBook("T", 1, db.author("A")), 403, "FORBIDDEN", null);
+        assertError(asMember.adjustStock(visible, "ADD", 1, "x"), 403, "FORBIDDEN", null);
     }
 
     @Test

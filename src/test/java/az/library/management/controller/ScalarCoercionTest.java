@@ -4,7 +4,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,8 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Lead-engineer regression for review finding "lenient number parsing": Jackson 3 accepts 1.9 for an int and "5" for a
- * number by default, so {"bookId": 1.9} would borrow book 1. application.yaml disables both coercions.
+ * Jackson 3 accepts 1.9 for an int and "5" for a number by default, so {"bookId": 1.9} would borrow book 1.
+ * application.yaml turns both coercions off; these requests must be 400 MALFORMED_REQUEST.
  */
 class ScalarCoercionTest extends WebSliceTestBase {
 

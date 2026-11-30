@@ -50,7 +50,6 @@ class MemberControllerTest extends WebSliceTestBase {
             "{\"fullName\":\"A\"}|email",
             "{\"fullName\":\"A\",\"email\":\"\"}|email",
             "{\"fullName\":\"A\",\"email\":\"not-an-email\"}|email",
-            "{\"fullName\":\"A\",\"email\":\"a@b\"}|email",
             "{\"fullName\":\"A\",\"email\":\"a b@c.az\"}|email"
     })
     void createRejectsInvalidFields(String spec) throws Exception {
@@ -71,8 +70,8 @@ class MemberControllerTest extends WebSliceTestBase {
                         .content("{\"fullName\":\"" + "n".repeat(256) + "\",\"email\":\"" + email + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[?(@.field=='email')].message", hasItem("Uzunluq 254 simvoldan çox ola bilməz")))
-                .andExpect(jsonPath("$.errors[?(@.field=='fullName')].message", hasItem("Uzunluq 255 simvoldan çox ola bilməz")));
+                .andExpect(jsonPath("$.errors[?(@.field=='email')].message", hasItem("Uzunluq və ya element sayı 0 ilə 254 arasında olmalıdır")))
+                .andExpect(jsonPath("$.errors[?(@.field=='fullName')].message", hasItem("Uzunluq və ya element sayı 0 ilə 255 arasında olmalıdır")));
     }
 
     @ParameterizedTest
@@ -103,14 +102,5 @@ class MemberControllerTest extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
         verify(memberService, never()).get(anyLong());
-    }
-
-    @Test
-    void invalidPageSizeIsInvalidParameter() throws Exception {
-        mvc.perform(get("/api/members").param("size", "101"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
-                .andExpect(jsonPath("$.errors[0].field").value("size"))
-                .andExpect(jsonPath("$.errors[0].message").value("Ən çox 100 ola bilər"));
     }
 }

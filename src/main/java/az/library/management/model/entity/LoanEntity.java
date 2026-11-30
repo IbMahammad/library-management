@@ -1,5 +1,7 @@
 package az.library.management.model.entity;
 
+import az.library.management.exceptions.ApiException;
+import az.library.management.exceptions.ErrorCode;
 import az.library.management.model.enums.LoanStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,8 +23,8 @@ import java.time.LocalDate;
 import java.util.Objects;
 
 /**
- * One borrowing of one book by one member (table {@code loan}); rows are history and never deleted. Every column is
- * insert-only through JPA: the single state change ACTIVE to RETURNED is the guarded UPDATE LoanRepository.markReturned.
+ * One borrowing of one book by one member (table {@code loan}); rows are history and never deleted. The only change
+ * after creation is ACTIVE to RETURNED, through {@link #markReturned(LocalDate)}.
  */
 @Entity
 @Table(name = "loan")
@@ -45,7 +47,7 @@ public class LoanEntity {
     private MemberEntity member;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 16, updatable = false)
+    @Column(name = "status", nullable = false, length = 16)
     private LoanStatus status;
 
     @Column(name = "borrow_date", nullable = false, updatable = false)
@@ -54,7 +56,7 @@ public class LoanEntity {
     @Column(name = "due_date", nullable = false, updatable = false)
     private LocalDate dueDate;
 
-    @Column(name = "return_date", updatable = false)
+    @Column(name = "return_date")
     private LocalDate returnDate;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -68,5 +70,14 @@ public class LoanEntity {
         this.dueDate = Objects.requireNonNull(dueDate, "dueDate");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.status = LoanStatus.ACTIVE;
+    }
+
+    /** Only an ACTIVE loan can be returned; a returned loan keeps its first return date. */
+    public void markReturned(LocalDate returnDate) {
+        if (status != LoanStatus.ACTIVE) {
+            throw new ApiException(ErrorCode.LOAN_ALREADY_RETURNED);
+        }
+        this.status = LoanStatus.RETURNED;
+        this.returnDate = Objects.requireNonNull(returnDate, "returnDate");
     }
 }

@@ -1,8 +1,6 @@
 package az.library.management.handler;
 
-import az.library.management.exceptions.CommitFailedException;
 import az.library.management.exceptions.ErrorCode;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.postgresql.util.PSQLException;
@@ -34,11 +32,5 @@ class DatabaseErrorClassificationTest {
             "23514, ck_book_available_copies_le_total, INTERNAL_ERROR"})
     void integrityViolationsMapByConstraintName(String sqlState, String constraint, ErrorCode expected) {
         assertThat(GlobalExceptionHandler.classify(violation(sqlState, constraint))).isEqualTo(expected);
-    }
-
-    @Test
-    void aConflictRaisedDuringCommitIsStillA500BecauseTheOutcomeIsUnknown() {
-        assertThat(GlobalExceptionHandler.classify(new CommitFailedException(violation("23505", "uq_book_isbn"))))
-                .isEqualTo(ErrorCode.INTERNAL_ERROR);
     }
 }

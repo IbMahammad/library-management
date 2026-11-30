@@ -1,5 +1,7 @@
 package az.library.management.model.entity;
 
+import az.library.management.exceptions.ApiException;
+import az.library.management.exceptions.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -21,8 +23,9 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * A catalogue entry (table {@code book}). Stock and the archived flag are mapped {@code updatable = false}: they change
- * only through the guarded native UPDATEs in BookRepository, so saving a stale entity can never overwrite them.
+ * A catalogue entry (table {@code book}). Stock and the archived flag change only through the methods below, which
+ * check the rules themselves. Services load the book with {@code BookRepository.findByIdForUpdate} before calling
+ * them, so the values are the latest ones and dirty checking writes them back safely.
  *
  * <p>Authors are linked through the join table {@code book_author}. The set is loaded lazily; when a page of books is
  * mapped, Hibernate loads the authors of many books in one query ({@code default_batch_fetch_size}), not one per book.
@@ -32,6 +35,9 @@ import java.util.Set;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class BookEntity {
+
+    /** The most copies one book may have; also the largest number of copies in one request. */
+    public static final int MAX_TOTAL_COPIES = 10_000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,13 +58,13 @@ public class BookEntity {
     @Column(name = "isbn", length = 17)
     private String isbn;
 
-    @Column(name = "total_copies", nullable = false, updatable = false)
+    @Column(name = "total_copies", nullable = false)
     private int totalCopies;
 
-    @Column(name = "available_copies", nullable = false, updatable = false)
+    @Column(name = "available_copies", nullable = false)
     private int availableCopies;
 
-    @Column(name = "archived", nullable = false, updatable = false)
+    @Column(name = "archived", nullable = false)
     private boolean archived;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -92,6 +98,54 @@ public class BookEntity {
         // Clear and refill the same collection: Hibernate tracks this instance, so it can compute which links changed.
         authors.clear();
         authors.addAll(newAuthors);
+    }
+
+    /** True when at least one copy is on the shelf. */
+    public boolean isAvailable() {
+        return availableCopies > 0;
+    }
+
+    /** A member borrows a copy: one copy leaves the shelf. */
+    public void takeOneCopy() {
+        if (!isAvailable()) {
+            throw new ApiException(ErrorCode.BOOK_UNAVAILABLE);
+        }
+        availableCopies--;
+    }
+
+    /** A borrowed copy comes back to the shelf. */
+    public void returnOneCopy() {
+        if (availableCopies >= totalCopies) {
+            throw new IllegalStateException("Book " + id + " has no copy on loan to return");
+        }
+        availableCopies++;
+    }
+
+    /** New copies are put on the shelf: total and available both go up. */
+    public void addCopies(int copies) {
+        if (totalCopies + copies > MAX_TOTAL_COPIES) {
+            throw new ApiException(ErrorCode.TOTAL_COPIES_LIMIT_EXCEEDED);
+        }
+        totalCopies += copies;
+        availableCopies += copies;
+    }
+
+    /** Copies on the shelf leave the collection (damaged, lost); copies on loan cannot be withdrawn. */
+    public void withdrawCopies(int copies) {
+        if (availableCopies < copies) {
+            throw new ApiException(ErrorCode.NOT_ENOUGH_AVAILABLE_COPIES);
+        }
+        totalCopies -= copies;
+        availableCopies -= copies;
+    }
+
+    /** An archived book cannot be borrowed and members do not see it; its open loans can still be returned. */
+    public void archive() {
+        archived = true;
+    }
+
+    public void reactivate() {
+        archived = false;
     }
 
     /** Read-only view: authors change only through {@link #replaceAuthors(Set)}. */

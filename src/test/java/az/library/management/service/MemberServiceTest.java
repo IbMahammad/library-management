@@ -1,27 +1,25 @@
 package az.library.management.service;
 
-import az.library.management.model.request.MemberCreateRequest;
-import az.library.management.model.entity.MemberEntity;
-import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
+import az.library.management.exceptions.ErrorCode;
+import az.library.management.mapper.MemberMapper;
+import az.library.management.model.entity.MemberEntity;
+import az.library.management.model.request.MemberCreateRequest;
 import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
 import az.library.management.repository.LoanRepository;
 import az.library.management.repository.MemberRepository;
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -38,25 +36,30 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Unit test for Service with mocked repositories. */
+/** Unit test for MemberService with mocked repositories. */
 class MemberServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-16T10:00:00Z");
     private static final long ID = 7L;
     private final MemberRepository repository = mock(MemberRepository.class);
     private final LoanRepository loanRepository = mock(LoanRepository.class);
-    private final MemberService service = new MemberService(repository, loanRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final MemberService service = new MemberService(repository, loanRepository, Clock.fixed(NOW, ZoneOffset.UTC),
+            new MemberMapper());
 
     private static ErrorCode codeOf(Throwable e) {
         return ((ApiException) e).getErrorCode();
     }
 
-    private void memberIsLocked() {
-        when(repository.lockById(ID)).thenReturn(Optional.of(true));
+    /** A stored active member, locked by findByIdForUpdate. */
+    private MemberEntity lockedMember() {
+        MemberEntity member = new MemberEntity("Old Name", "old@example.az", NOW);
+        when(repository.findByIdForUpdate(ID)).thenReturn(Optional.of(member));
+        when(repository.saveAndFlush(member)).thenReturn(member);
+        return member;
     }
 
     @Test
-    void emailIsNormalisedToLowerCaseBeforeTheDuplicateCheckAndInsert() {
+    void emailIsStoredLowerCaseAndTheNameStripped() {
         when(repository.saveAndFlush(any(MemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MemberResponse response = service.create(new MemberCreateRequest("  Aysel Məmmədova ", "Aysel@Example.AZ"));
@@ -71,46 +74,31 @@ class MemberServiceTest {
     @Nested
     class Update {
 
-        private final MemberEntity stored = new MemberEntity("Old Name", "old@example.az", NOW);
-
         @Test
-        void locksBeforeLoadingAndExcludesItsOwnIdFromTheEmailCheck() {
-            memberIsLocked();
-            when(repository.findById(ID)).thenReturn(Optional.of(stored));
-            when(repository.saveAndFlush(stored)).thenReturn(stored);
+        void locksTheMemberAndStoresStrippedNameAndLowerCaseEmail() {
+            lockedMember();
 
             MemberResponse response = service.update(ID, new MemberUpdateRequest(" New Name ", "New@Example.AZ"));
 
-            InOrder order = inOrder(repository);
-            order.verify(repository).lockById(ID);
-            order.verify(repository).findById(ID);
-            order.verify(repository).saveAndFlush(stored);
+            verify(repository).findByIdForUpdate(ID);
             assertThat(response.fullName()).isEqualTo("New Name");
             assertThat(response.email()).isEqualTo("new@example.az");
         }
 
         @Test
-        void editingAnInactiveMemberIsAllowedAndKeepsThemInactive() {
-            when(repository.lockById(ID)).thenReturn(Optional.of(false));
-            MemberEntity inactive = mock(MemberEntity.class);
-            when(inactive.isActive()).thenReturn(false);
-            when(repository.findById(ID)).thenReturn(Optional.of(inactive));
-            when(repository.saveAndFlush(inactive)).thenReturn(inactive);
+        void editingAnInactiveMemberKeepsThemInactive() {
+            MemberEntity member = lockedMember();
+            member.deactivate();
 
-            MemberResponse response = service.update(ID, new MemberUpdateRequest("A", "a@b.az"));
-
-            verify(inactive).changeDetails("A", "a@b.az");
-            verify(repository, never()).setActive(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
-            assertThat(response.active()).isFalse();
+            assertThat(service.update(ID, new MemberUpdateRequest("N", "n@example.az")).active()).isFalse();
         }
 
         @Test
-        void unknownMemberIs404WithoutAnyFurtherQuery() {
-            when(repository.lockById(ID)).thenReturn(Optional.empty());
+        void unknownMemberIs404() {
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.update(ID, new MemberUpdateRequest("A", "a@b.az")))
-                    .extracting(MemberServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
+            assertThatThrownBy(() -> service.update(ID, new MemberUpdateRequest("N", "n@example.az")))
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
             verify(repository, never()).saveAndFlush(any());
         }
     }
@@ -118,137 +106,103 @@ class MemberServiceTest {
     @Nested
     class DeactivateAndReactivate {
 
-        private MemberEntity reloaded(boolean active) {
-            MemberEntity member = mock(MemberEntity.class);
-            when(member.getId()).thenReturn(ID);
-            when(member.isActive()).thenReturn(active);
-            return member;
-        }
-
         @Test
-        void deactivateClearsTheFlagAndReturnsTheReloadedMember() {
-            MemberEntity member = reloaded(false);
-            when(repository.setActive(ID, false)).thenReturn(1);
-            when(repository.findById(ID)).thenReturn(Optional.of(member));
+        void deactivateLocksTheMemberAndClearsTheFlag() {
+            lockedMember();
 
-            MemberResponse response = service.deactivate(ID);
-
-            InOrder order = inOrder(repository);
-            order.verify(repository).setActive(ID, false);
-            order.verify(repository).findById(ID);
-            assertThat(response.active()).isFalse();
-            assertThat(response.id()).isEqualTo(ID);
+            assertThat(service.deactivate(ID).active()).isFalse();
+            verify(repository).findByIdForUpdate(ID);
         }
 
         @Test
         void reactivateSetsTheFlag() {
-            MemberEntity member = reloaded(true);
-            when(repository.setActive(ID, true)).thenReturn(1);
-            when(repository.findById(ID)).thenReturn(Optional.of(member));
+            MemberEntity member = lockedMember();
+            member.deactivate();
 
             assertThat(service.reactivate(ID).active()).isTrue();
-            verify(repository).setActive(ID, true);
         }
 
         @Test
-        void deactivateOfUnknownMemberIs404() {
-            when(repository.setActive(ID, false)).thenReturn(0);
+        void deactivateAndReactivateOfUnknownMemberAre404() {
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.deactivate(ID))
-                    .extracting(MemberServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
-            verify(repository, never()).findById(anyLong());
-        }
-
-        @Test
-        void reactivateOfUnknownMemberIs404() {
-            when(repository.setActive(ID, true)).thenReturn(0);
-
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
             assertThatThrownBy(() -> service.reactivate(ID))
-                    .extracting(MemberServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
-            verify(repository, never()).findById(anyLong());
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
         }
     }
 
     @Nested
     class Delete {
 
+        private MemberEntity storedMember() {
+            MemberEntity member = new MemberEntity("N", "n@example.az", NOW);
+            when(repository.findById(ID)).thenReturn(Optional.of(member));
+            return member;
+        }
+
         @Test
-        void memberWithoutHistoryIsDeletedAfterTheLock() {
-            memberIsLocked();
-            when(repository.deleteMember(ID)).thenReturn(1);
+        void memberWithoutHistoryIsDeletedAndFlushed() {
+            MemberEntity member = storedMember();
 
             service.delete(ID);
 
-            InOrder order = inOrder(repository, loanRepository);
-            order.verify(repository).lockById(ID);
+            InOrder order = inOrder(loanRepository, repository);
             order.verify(loanRepository).existsByMemberId(ID);
-            order.verify(repository).deleteMember(ID);
+            order.verify(repository).delete(member);
+            order.verify(repository).flush();
         }
 
         @Test
         void inactiveMemberWithoutHistoryCanBeDeleted() {
-            when(repository.lockById(ID)).thenReturn(Optional.of(false));
-            when(repository.deleteMember(ID)).thenReturn(1);
+            MemberEntity member = storedMember();
+            member.deactivate();
 
             service.delete(ID);
 
-            verify(repository).deleteMember(ID);
+            verify(repository).delete(member);
         }
 
         @Test
         void memberWithLoansIs409AndNotDeleted() {
-            memberIsLocked();
+            storedMember();
             when(loanRepository.existsByMemberId(ID)).thenReturn(true);
 
             assertThatThrownBy(() -> service.delete(ID))
-                    .extracting(MemberServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.MEMBER_HAS_HISTORY);
-            verify(repository, never()).deleteMember(anyLong());
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_HAS_HISTORY);
+            verify(repository, never()).delete(any());
         }
 
         @Test
         void unknownMemberIs404WithoutHistoryCheckOrDelete() {
-            when(repository.lockById(ID)).thenReturn(Optional.empty());
+            when(repository.findById(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
-                    .extracting(MemberServiceTest::codeOf)
-                    .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
             verify(loanRepository, never()).existsByMemberId(anyLong());
-            verify(repository, never()).deleteMember(anyLong());
-        }
-
-        @Test
-        void ignoredDeleteCountIsAnInvariantBreachNotABusinessError() {
-            memberIsLocked();
-            when(repository.deleteMember(ID)).thenReturn(0);
-
-            assertThatThrownBy(() -> service.delete(ID))
-                    .isInstanceOf(IllegalStateException.class)
-                    .isNotInstanceOf(ApiException.class);
+            verify(repository, never()).delete(any());
         }
     }
 
     @Nested
     class Search {
 
-        private final PageRequest pageable = PageRequest.of(1, 5, Sort.by("id"));
+        private final PageRequest pageable = PageRequest.of(0, 20, Sort.by("id"));
 
         @Test
-        void queryBecomesAnEscapedLowerCasePatternAndActiveIsPassedThrough() {
-            MemberEntity member = new MemberEntity("Aysel", "aysel_1@example.az", NOW);
-            when(repository.searchByText(any(), any(), any())).thenReturn(new PageImpl<>(List.of(member), pageable, 6));
+        void queryIsOnlyStrippedAndActiveIsPassedThrough() {
+            MemberEntity member = new MemberEntity("Aysel", "aysel@example.az", NOW);
+            when(repository.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of(member), pageable, 1));
 
-            PageResponse<MemberResponse> page = service.search(" AYSEL_1% ", true, pageable);
+            PageResponse<MemberResponse> page = service.search("  AYSEL ", true, pageable);
 
-            verify(repository).searchByText("%aysel\\_1\\%%", true, pageable);
-            assertThat(page.content()).extracting(MemberResponse::email).containsExactly("aysel_1@example.az");
-            assertThat(page.totalPages()).isEqualTo(2);
+            verify(repository).search("AYSEL", true, pageable);
+            assertThat(page.totalElements()).isEqualTo(1);
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"", "  "})
+        @ValueSource(strings = {"", "   "})
         void blankOrMissingQueryListsWithoutTextFilter(String q) {
             when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
@@ -257,6 +211,7 @@ class MemberServiceTest {
 
             verify(repository).findAllFiltered(false, pageable);
             verify(repository).findAllFiltered(null, pageable);
+            verify(repository, never()).search(any(), any(), any());
         }
     }
 }

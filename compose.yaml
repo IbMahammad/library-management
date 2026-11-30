@@ -1,91 +1,38 @@
-# Local stack for the Library Management REST API: PostgreSQL 18 + the Spring Boot app.
-# Usage (PowerShell, from the repository root): see docs/docker.md.
-#   Copy-Item .env.example .env
-#   docker compose up --build -d
-#
-# The Compose Specification has no top-level `version:` key (it is obsolete), so it is intentionally absent.
-
-# A fixed project name makes resource names predictable whatever the folder is called:
-# the data volume is "library-management_pgdata" and the network is "library-management_default".
+# Local stack: PostgreSQL 18 + the API. Start with: Copy-Item .env.example .env; docker compose up --build -d
 name: library-management
 
 services:
   db:
     image: postgres:18-alpine
     environment:
-      # These apply ONLY when the data volume is first initialised. Changing them later does not change the
-      # existing database. See "Credentials changed" in docs/docker.md.
       POSTGRES_DB: ${POSTGRES_DB:-library}
       POSTGRES_USER: ${POSTGRES_USER:-library}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set - run 'Copy-Item .env.example .env' first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run 'Copy-Item .env.example .env' first}
+      # Unicode lower-casing on every OS, so case-insensitive search and uniqueness work for letters like İ.
+      POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=C.UTF-8"
     volumes:
-      # PostgreSQL 18 images changed their data layout. PGDATA now defaults to /var/lib/postgresql/18/docker
-      # (a major-version subdirectory, so that pg_upgrade --link can later run across versions on one volume),
-      # and the image declares its VOLUME at /var/lib/postgresql.
-      # So the named volume is mounted at /var/lib/postgresql, NOT the pre-18 path /var/lib/postgresql/data.
-      # With the old path the data would not sit where the server writes it: the 18+ entrypoint refuses to start
-      # when /var/lib/postgresql/data is a mount point, and otherwise the real data would land in an anonymous volume.
-      # PGDATA is left at the image default on purpose.
       - pgdata:/var/lib/postgresql
     ports:
-      # Bound to loopback only: reachable from this PC (DBeaver, IntelliJ, psql) but not from the LAN.
       - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     healthcheck:
-      # The check goes over TCP (-h 127.0.0.1) on purpose. On the first start the entrypoint runs a temporary,
-      # socket-only server while it initialises the cluster, and a socket check would report "ready" too early.
-      # `$$` hands the variable to the container shell instead of Compose interpolation.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
-      timeout: 5s
       retries: 10
-      start_period: 30s
-    # The entrypoint only DROPS privileges (root -> postgres via gosu/su-exec), which no-new-privileges allows.
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
 
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: library-management:local
+    build: .
     depends_on:
       db:
-        # Start the app only after PostgreSQL accepts TCP connections. Liquibase migrations run as part of
-        # application startup, so they need the database up front.
         condition: service_healthy
-        # If Compose restarts the db service, restart the app as well so it reconnects cleanly.
-        restart: true
     environment:
-      # `db` is the Compose service name, which resolves on the project network. Inside the network the port is
-      # always 5432, whatever DB_HOST_PORT is set to.
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-library}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-library}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set - run 'Copy-Item .env.example .env' first}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       LIBRARY_BUSINESS_ZONE: ${LIBRARY_BUSINESS_ZONE:-Asia/Baku}
-      # Local development stack: the dev profile loads the seed data (logins in README.md).
-      SPRING_PROFILES_ACTIVE: dev
-      # Signs the login tokens. Required (at least 32 characters); generate one as described in .env.example.
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set - see .env.example}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      SPRING_PROFILES_ACTIVE: dev
     ports:
-      # Loopback only: reachable from this PC (browser, Postman, Swagger UI at http://localhost:8080) but not from the
-      # LAN. This is a development stack with seeded test logins; do not publish it more widely.
       - "127.0.0.1:8080:8080"
-    # Healthcheck: inherited from the Dockerfile HEALTHCHECK (GET /actuator/health must return 200).
-    deploy:
-      resources:
-        limits:
-          # The JVM sizes its heap from this limit (-XX:MaxRAMPercentage=70 in the Dockerfile).
-          memory: ${APP_MEMORY_LIMIT:-1g}
-    security_opt:
-      - no-new-privileges:true
-    # The JVM runs as uid 10001 on an unprivileged port and needs no Linux capabilities.
-    cap_drop:
-      - ALL
-    restart: unless-stopped
 
 volumes:
-  # Named volume: survives `docker compose stop` and `docker compose down`.
-  # Only `docker compose down -v` (or `docker volume rm`) deletes it.
   pgdata:

@@ -1,6 +1,8 @@
 package az.library.management.controller;
 
 import az.library.management.config.LocaleConfig;
+import az.library.management.config.TimeConfig;
+import az.library.management.config.WebConfig;
 import az.library.management.security.SecurityConfig;
 import az.library.management.security.SecurityProblemHandler;
 import az.library.management.service.AuthService;
@@ -31,12 +33,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * Shared web-slice configuration (one cached context): the controllers, the exception handler, the real security
- * rules and the application's locale resolver, with mocked services. Every request runs as a LIBRARIAN unless a test
- * adds {@code .with(member(id))} or {@code .with(anonymous())}.
+ * rules, the application's locale resolver and CurrentUser resolver, with mocked services. Every request runs as a
+ * LIBRARIAN unless a test adds {@code .with(member(id))} or {@code .with(anonymous())}.
  */
 @WebMvcTest(controllers = {BookController.class, AuthorController.class, MemberController.class, LoanController.class,
         AuthController.class})
-@Import({LocaleConfig.class, SecurityConfig.class, SecurityProblemHandler.class, WebSliceTestBase.LibrarianByDefault.class})
+@Import({LocaleConfig.class, WebConfig.class, TimeConfig.class, SecurityConfig.class, SecurityProblemHandler.class,
+        WebSliceTestBase.LibrarianByDefault.class})
 @TestPropertySource(properties = "library.security.jwt-secret=web-slice-test-secret-0123456789-abcdefghij")
 public abstract class WebSliceTestBase {
 
