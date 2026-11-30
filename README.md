@@ -77,7 +77,7 @@ Send `Authorization: Bearer <accessToken>` with every other request. Tokens are 
 | Member limit | At most **3 ACTIVE** loans per member (`library.max-active-loans`; RETURNED loans don't count) → **409** `LOAN_LIMIT_REACHED` "Maksimum götürmə limitinə çatmısınız". If both rules fail, the stock error is reported. |
 | Atomic borrow | One ACTIVE loan + stock −1 in one database transaction; any failure leaves both unchanged. |
 | Atomic return | Only an ACTIVE loan: status RETURNED, `returnDate` = today, stock +1 in one transaction. A repeated or simultaneous second return → **409** `LOAN_ALREADY_RETURNED`; the first `returnDate` is kept. |
-| Archived book / inactive member | Cannot start a new loan → **409** `BOOK_ARCHIVED` / `MEMBER_INACTIVE`. Existing loans can always be returned. |
+| Archived book / inactive member | Cannot start a new loan → **409** `BOOK_ARCHIVED` / `MEMBER_INACTIVE`. For a MEMBER an archived book does not exist: reading or borrowing it is **404** `BOOK_NOT_FOUND`. Existing loans can always be returned. |
 | Due date | `dueDate` = `borrowDate` + 14 days (`library.loan-period-days`). `overdue` is true for an ACTIVE loan when today is after `dueDate`. `GET /api/loans?overdue=true` lists them. |
 
 The server owns `id`, `availableCopies`, `totalCopies` (after creation), `archived`, `active`, `status`, `borrowDate`,
@@ -99,7 +99,7 @@ How concurrency is made safe (row locks in a fixed order) is explained in
 | Stock history | `GET /api/books/{id}/stock-adjustments` | Oldest first, with the stock after each change. |
 | Archive / reactivate a book | `POST /api/books/{id}/archive`, `/reactivate` | Allowed with active loans; repeating it changes nothing. |
 | Deactivate / reactivate a member | `POST /api/members/{id}/deactivate`, `/reactivate` | Allowed with active loans. |
-| Delete a record created by mistake | `DELETE /api/books/{id}`, `/members/{id}` | Only without history; otherwise 409 `BOOK_HAS_HISTORY` / `MEMBER_HAS_HISTORY`. Deleting a member also deletes its login. |
+| Delete a record created by mistake | `DELETE /api/books/{id}`, `/members/{id}` | Only without history; otherwise 409 `BOOK_HAS_HISTORY` / `MEMBER_HAS_HISTORY`. Deleting a member also deletes its login. Two deletes of the same record at once (double click): one 204, the other 404. |
 | Search | `GET /api/books?q=&archived=`, `GET /api/members?q=&active=`, `GET /api/authors?q=` | `q` (≤ 100 chars) is a case-insensitive "contains" match on title, ISBN (as stored, with hyphens) or any author's name / name or e-mail / author name. `%` and `_` in `q` act as wildcards. |
 
 **Paging** (every list): `?page=0&size=20` by default; `size` above 100 becomes 100, invalid values fall back to the

@@ -48,7 +48,7 @@ public class LoanService {
         // The member is locked BEFORE the active loans are counted: a second borrow of the same member waits here
         // until we commit, and then its count already includes our new loan.
         MemberEntity member = lockActiveMember(request.memberId());
-        BookEntity book = lockBorrowableBook(request.bookId());
+        BookEntity book = lockBorrowableBook(request.bookId(), user);
         checkLoanLimit(member);
 
         book.takeOneCopy();
@@ -114,10 +114,14 @@ public class LoanService {
     }
 
     /** Archived is checked before stock, and stock before the member limit, so that error wins when several fail. */
-    private BookEntity lockBorrowableBook(long bookId) {
+    private BookEntity lockBorrowableBook(long bookId, CurrentUser user) {
         BookEntity book = bookRepository.findByIdForUpdate(bookId)
                 .orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
         if (book.isArchived()) {
+            // For a member an archived book does not exist (GET /api/books/{id} is 404 too); a librarian is told why.
+            if (!user.isLibrarian()) {
+                throw new ApiException(ErrorCode.BOOK_NOT_FOUND);
+            }
             throw new ApiException(ErrorCode.BOOK_ARCHIVED);
         }
         if (!book.isAvailable()) {

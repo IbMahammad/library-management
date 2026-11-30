@@ -122,7 +122,7 @@ class AuthorServiceTest {
 
         private AuthorEntity storedAuthor() {
             AuthorEntity author = new AuthorEntity("A", NOW);
-            when(authorRepository.findById(ID)).thenReturn(Optional.of(author));
+            when(authorRepository.findByIdForUpdate(ID)).thenReturn(Optional.of(author));
             return author;
         }
 
@@ -151,7 +151,7 @@ class AuthorServiceTest {
 
         @Test
         void unknownAuthorIs404WithoutBookCheckOrDelete() {
-            when(authorRepository.findById(ID)).thenReturn(Optional.empty());
+            when(authorRepository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
                     .extracting(AuthorServiceTest::codeOf)

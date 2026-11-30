@@ -117,6 +117,40 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
         assertThat(db.bookState(second).isbn()).isEqualTo(ISBN_A);
     }
 
+    /**
+     * A value made only of Unicode spaces (EM SPACE, IDEOGRAPHIC SPACE) is blank too. @NotBlank already rejects it:
+     * Hibernate Validator checks String.isBlank(), the same rule strip() uses, so a name can never become "" after
+     * strip(). This test keeps it that way (otherwise: author CHECK violation and 500, or an empty name stored).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\u2003", "\u3000", " \u3000\t"})
+    void namesMadeOnlyOfUnicodeSpacesAre400(String spaces) {
+        long author = db.authorNamed("A");
+        long book = db.book("Title", "A", null, 2, 2, false);
+        long member = db.member("Member", "member@example.az", true);
+
+        List<Response> invalid = List.of(
+                api.createAuthor(spaces),
+                api.renameAuthor(author, spaces),
+                api.post("/api/books", json("title", spaces, "authorIds", List.of(author), "totalCopies", 1)),
+                api.updateBook(book, spaces, List.of(author), null),
+                api.createMember(spaces, "new@example.az"),
+                api.updateMember(member, spaces, "member@example.az"),
+                api.adjustStock(book, "ADD", 1, spaces));
+        for (Response response : invalid) {
+            assertError(response, 400, "VALIDATION_FAILED", VALIDATION_FAILED_AZ);
+            assertThat(response.json().path("errors").size()).as("one error in %s", response).isOne();
+            assertThat(response.json().path("errors").get(0).path("message").asString()).isEqualTo("Boş ola bilməz");
+        }
+
+        assertThat(db.countRows("author")).as("no author stored").isOne();
+        assertThat(db.countRows("book")).as("no book stored").isOne();
+        assertThat(db.countRows("member")).as("no member stored").isOne();
+        assertThat(db.bookState(book).title()).isEqualTo("Title");
+        assertThat(db.memberState(member).fullName()).isEqualTo("Member");
+        assertThat(db.adjustments(book)).isEmpty();
+    }
+
     /** BookService.create has no pre-check: the unique constraint uq_book_isbn alone must give the 409. */
     @Test
     void duplicateIsbnOnCreateIs409AndNoSecondBookIsStored() {
@@ -176,6 +210,18 @@ class AdminFeaturesIT extends AbstractAcceptanceIT {
             assertThat(state.availableCopies()).as("copy back on the shelf").isEqualTo(2);
             assertThat(state.archived()).as("return does not unarchive").isTrue();
         });
+    }
+
+    /** An archived book does not exist for a member (GET is 404), so borrowing it is 404 too; a librarian gets 409. */
+    @Test
+    void aMemberBorrowingAnArchivedBookGets404LikeOnGetButALibrarianGets409() {
+        long book = db.archivedBook(1);
+        long member = db.member();
+
+        assertError(api.asMember(member).getBook(book), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
+        assertError(api.asMember(member).borrow(book, member), 404, "BOOK_NOT_FOUND", BOOK_NOT_FOUND_AZ);
+        assertError(api.borrow(book, member), 409, "BOOK_ARCHIVED", BOOK_ARCHIVED_AZ);
+        assertThat(db.loans()).isEmpty();
     }
 
     @Test

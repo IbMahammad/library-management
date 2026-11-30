@@ -25,9 +25,9 @@ import java.util.Locale;
  * unique constraint {@code uq_member_email} is case-insensitive; GlobalExceptionHandler maps a violation to
  * 409 MEMBER_EMAIL_ALREADY_EXISTS.
  *
- * <p>Edit, deactivate and reactivate load the member with {@code findByIdForUpdate} (the same lock a borrow takes).
- * Hibernate writes every column of a changed entity, so without the lock an edit could undo a concurrent deactivation.
- * Delete needs no lock: the foreign key fk_loan_member stops it if a loan appears at the same moment.
+ * <p>Edit, deactivate, reactivate and delete load the member with {@code findByIdForUpdate} (the same lock a borrow
+ * takes). Hibernate writes every column of a changed entity, so without the lock an edit could undo a concurrent
+ * deactivation.
  */
 @Service
 @RequiredArgsConstructor
@@ -94,11 +94,12 @@ public class MemberService {
 
     /**
      * Only a member without loans can be deleted; otherwise they must be deactivated. If a loan is created at the same
-     * moment, the foreign key fk_loan_member stops the delete and the client still gets 409.
+     * moment, the foreign key fk_loan_member stops the delete and the client still gets 409. The row is locked first,
+     * so a second delete of the same member at the same moment waits and then answers 404 instead of 500.
      */
     @Transactional
     public void delete(long id) {
-        MemberEntity member = findMember(id);
+        MemberEntity member = lockMember(id);
         if (loanRepository.existsByMemberId(id)) {
             throw new ApiException(ErrorCode.MEMBER_HAS_HISTORY);
         }

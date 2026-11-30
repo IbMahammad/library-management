@@ -204,7 +204,7 @@ class BookServiceTest {
 
         private BookEntity storedBook() {
             BookEntity book = new BookEntity("T", Set.of(QURBAN), null, 1, NOW);
-            when(repository.findById(ID)).thenReturn(Optional.of(book));
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.of(book));
             return book;
         }
 
@@ -241,7 +241,7 @@ class BookServiceTest {
 
         @Test
         void unknownBookIs404WithoutHistoryCheckOrDelete() {
-            when(repository.findById(ID)).thenReturn(Optional.empty());
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
                     .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.BOOK_NOT_FOUND);

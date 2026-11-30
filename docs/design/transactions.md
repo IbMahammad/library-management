@@ -22,6 +22,7 @@ row waits until the first one commits or rolls back, then reads the new values. 
 | Stock adjustment | book | `book.addCopies(n)` / `book.withdrawCopies(n)`, insert history row |
 | Edit / archive / reactivate a book | book | entity method |
 | Edit / deactivate / reactivate a member | member | entity method |
+| Delete a book / member / author | that one row | `exists...` history check, delete, flush |
 
 Every operation locks at most one member or loan first and the book last, so two transactions never wait for each
 other in a circle (no deadlock between these operations).
@@ -50,6 +51,11 @@ waits for the borrow and then works on the latest values.
 A delete checks `exists...` first (friendly 409 `BOOK_HAS_HISTORY`, `MEMBER_HAS_HISTORY`, `AUTHOR_HAS_BOOKS`). If a
 loan or book link is created at the same moment, the foreign keys (`ON DELETE RESTRICT`) stop the DELETE and
 GlobalExceptionHandler maps the constraint name to the same 409.
+
+The row is loaded with `findByIdForUpdate` before it is deleted. When the same row is deleted twice at once (a double
+click), the second request waits for the first; after the first commits, its locking SELECT finds no row and it
+answers 404. Without the lock both would load the row, and the second DELETE would hit 0 rows, which Hibernate
+reports as an error (500).
 
 ## Failures
 

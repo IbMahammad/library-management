@@ -2,13 +2,12 @@ package az.library.management.acceptance;
 
 import az.library.management.support.AbstractAcceptanceIT;
 import az.library.management.support.ApiClient.Response;
+import az.library.management.support.Db;
 import az.library.management.support.Db.BookRow;
 import az.library.management.support.Workers;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -109,12 +108,12 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
         try (Connection borrow = DATABASE.newConnection(); Workers workers = new Workers(1)) {
             borrow.setAutoCommit(false);
             // The borrow has locked the book (the same lock LoanService takes) but not yet taken the copy.
-            execute(borrow, "SELECT id FROM book WHERE id = ? FOR NO KEY UPDATE", book);
+            Db.execute(borrow, "SELECT id FROM book WHERE id = ? FOR NO KEY UPDATE", book);
             Future<Response> archive = workers.submit(() -> api.archiveBook(book));
-            waitUntilARequestWaitsForALock();
+            db.waitUntilASessionWaitsForALock();
 
-            execute(borrow, "UPDATE book SET available_copies = available_copies - 1 WHERE id = ?", book);
-            execute(borrow, "INSERT INTO loan (book_id, member_id, status, borrow_date, due_date) "
+            Db.execute(borrow, "UPDATE book SET available_copies = available_copies - 1 WHERE id = ?", book);
+            Db.execute(borrow, "INSERT INTO loan (book_id, member_id, status, borrow_date, due_date) "
                     + "VALUES (?, ?, 'ACTIVE', DATE '2026-01-01', DATE '2026-01-15')", book, member);
             borrow.commit();
 
@@ -122,24 +121,6 @@ class LendingConcurrencyIT extends AbstractAcceptanceIT {
         }
         assertThat(db.bookRow(book)).as("the borrow is kept").isEqualTo(new BookRow(book, 2, 1));
         assertThat(db.bookState(book).archived()).isTrue();
-    }
-
-    private static void execute(Connection connection, String sql, Object... params) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            for (int i = 0; i < params.length; i++) {
-                statement.setObject(i + 1, params[i]);
-            }
-            statement.execute();
-        }
-    }
-
-    /** Polls PostgreSQL until some session waits for a row lock (the archive request), at most 30 seconds. */
-    private static void waitUntilARequestWaitsForALock() throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (db.queryLong("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") == 0) {
-            assertThat(System.nanoTime()).as("a request waits for the lock within 30 s").isLessThan(deadline);
-            Thread.sleep(10);
-        }
     }
 
     /** Starts every request on its own thread and lets them all go at the same moment; results keep their order. */

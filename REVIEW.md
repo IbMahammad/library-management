@@ -154,14 +154,14 @@ Təsdiqlənmiş Critical və ya High tapıntı yoxdur.
 - Fayl: `service/MemberService.java` — `request.email().toLowerCase(Locale.ROOT)`
 - Ssenari: `@Email` qeyri-ASCII simvola icazə verir. 254 simvolluq, içində "İ" olan e-poçt kiçik hərfə çevriləndə 255
   simvol olur ("İ" → "i̇"), PostgreSQL 22001 qaytarır, client isə 500 alır.
-- Status: Sahibə sual — qəbul edilmiş "qeyri-adi simvollar 500 verə bilər" qərarına bənzəyir (254 simvolluq, "İ" olan e-poçt). Sübut edilməyib [unverified].
+- Status: Qəbul edildi (sahibin cavabı), dəyişiklik yoxdur. Sübut edilməyib [unverified].
 
 ### L-9. Limiter-in təmizlənməsi yaddaşı və CPU-nu məhdudlaşdırmır
 - Agent: `security-reviewer`
 - Fayl: `security/LoginAttemptLimiter.java` — `if (failures.size() > MAX_TRACKED_KEYS) { failures.values().removeIf(this::expired); }`
 - Ssenari: 15 dəqiqə ərzində müxtəlif username-lərlə 10 000-dən çox uğursuz giriş. Bundan sonra hər uğursuz giriş bütün
   map-i gəzir, amma heç nə silmir, map isə böyüməyə davam edir.
-- Status: Sahibə sual — əsl həll ayrıca per-IP sayğac və ya map limiti olardı, bu isə yeni mexanizmdir. Qəbul edilmiş "yaddaşda, per-instance limiter" qərarı daxilində saxlanıldı. Re-review: hücum zamanı hər login-də O(n) scan (~0.1–1 ms).
+- Status: Qəbul edildi (sahibin cavabı), dəyişiklik yoxdur. Re-review: hücum zamanı hər login-də O(n) scan (~0.1–1 ms).
 
 ### L-10 … L-20. Kiçik məlumat xarakterli qeydlər
 - L-10 (`security-reviewer`): `GET /api/loans/{id}` başqasının loan-u üçün 403, mövcud olmayan üçün 404 qaytarır. Üzv
@@ -179,7 +179,12 @@ Təsdiqlənmiş Critical və ya High tapıntı yoxdur.
 - L-20 (`code-reviewer`): default dəyərlər həm `@DefaultValue`, həm yaml-da təkrarlanır. Parametrlər yenidən mənimsədilir
   (`archived = false`). `@Schema(name=...)` adları class adlarından fərqlənir. Paging qaydası `PageResponse`-dadır.
 - Status:
-  - L-10, L-11: Sahibə sual (aşağıda).
+  - L-10: Qəbul edildi (sahibin cavabı): 403 saxlanılır.
+  - L-11: Düzəldildi (sahibin cavabı) — üzv arxivlənmiş kitabı borrow edəndə 404 BOOK_NOT_FOUND alır (GET kimi),
+    librarian 409 BOOK_ARCHIVED alır. Testlər: `LoanServiceTest.anArchivedBookIsNotFoundForAMemberButArchivedForALibrarian`,
+    `AdminFeaturesIT.aMemberBorrowingAnArchivedBookGets404LikeOnGetButALibrarianGets409` (əvvəl 409 qaytarırdı).
+    README, postman/README və Postman kolleksiyası yeniləndi (yeni sorğu "Member borrows an archived book -> 404";
+    köhnə sorğunun adı "Librarian borrows an archived book -> 409" oldu).
   - L-12: Düzəldilmədi — qəbul edilmiş sadə LIKE axtarışı. Bound parametrdir, injection yoxdur.
   - L-13, L-14: Düzəldilmədi — dev default-larıdır, README və compose-da dev-only kimi göstərilib. Prod profili yoxdur.
   - L-15: Düzəldilmədi — layihə yalnız irəli gedən miqrasiya istifadə edir ("never edit, add a new changeset").
@@ -198,17 +203,40 @@ Yeni Critical və ya High yoxdur. Kiçik qeydlər bu keçiddə düzəldildi:
 - `security-reviewer` (Low): hücum zamanı scan lock altında işləyir → L-9-a əlavə edildi (Sahibə sual).
 - `database-reviewer`: tapıntı yoxdur (lock IT-nin həqiqətən lock-u sübut etdiyini və flaky olmadığını təsdiqlədi).
 
-## Sahibə suallar
-1. **L-11:** üzv arxivlənmiş kitab id-si ilə borrow edəndə 409 BOOK_ARCHIVED alır, GET isə 404 qaytarır. Üzv üçün borrow-da
-   da 404 BOOK_NOT_FOUND olsun? Bu dəyişiklik görünən davranışı, testləri və Postman-ı dəyişir, ona görə özüm etmədim.
-2. **L-10:** `GET/POST /api/loans/{id}` başqasının loan-u üçün 403 qaytarır (testlərdə qəsdən belədir). Id-lərin
-   mövcudluğunu gizlətmək üçün üzvə 404 qaytarılsın?
-3. **L-8:** qeyri-ASCII e-poçtun kiçik hərfə çevrilməsindən sonra 254-ü keçməsi 500 verə bilər. Qəbul edilmiş
-   "NUL byte 500 verə bilər" qərarına daxil edilsin, yoxsa servisdə uzunluq yoxlaması əlavə olunsun?
-4. **L-9:** limiter map-i bir pəncərə ərzində məhdudsuz böyüyür. Per-IP ümumi limit və ya map üçün sərt limit lazımdırmı
-   (yeni mexanizm olardı)?
-5. **OpenAPI error cavabları:** `9f14132` commit-i 404/409/429 `@ApiResponse`-larını və ErrorResponse sxemini sildi. Bunu
-   qəsdən edildiyi kimi saxladım. Swagger-də error müqaviləsinin olmaması qəbul edilirmi?
+## Sahibin cavabları
+1. **L-11:** üzv üçün arxivlənmiş kitabın borrow-u 404 BOOK_NOT_FOUND olmalıdır, librarian üçün 409 BOOK_ARCHIVED qalır → düzəldildi (yuxarıda).
+2. **L-10:** 403 saxlanılır. **L-8, L-9 və Swagger-də error cavablarının olmaması:** qəbul edildi, dəyişiklik yoxdur.
+
+## Sahibin bildirdiyi əlavə bug-lar (review-da tapılmamışdı)
+
+### N-1. Eyni book/member/author-un eyni anda iki dəfə silinməsi 500 verirdi (High)
+- Mənbə: sahib (double click ssenarisi). Review agentləri bunu tapmamışdı.
+- Fayl: `service/BookService.java`, `service/MemberService.java`, `service/AuthorService.java` (`delete`)
+- Sübut: `delete` sətri lock-suz `findById` ilə oxuyurdu. İki sorğu eyni sətri görürdü, birinci commit edəndən sonra
+  ikincinin DELETE-i 0 sətrə toxunurdu, Hibernate bunu xəta sayırdı, nəticə 500 INTERNAL_ERROR idi.
+- Sübut testi (düzəlişdən əvvəl hər üçü 500 ilə qırmızı idi): `ConcurrentDeleteIT.secondDeleteOfTheSameBookIs404`,
+  `secondDeleteOfTheSameMemberIs404`, `secondDeleteOfTheSameAuthorIs404`. Birinci delete-i açıq qalan JDBC transaction
+  oynayır, ikinci delete real HTTP sorğusudur. Test deterministikdir (ikinci sorğu lock gözləyənə qədər gözləyir).
+- Düzəliş: delete əvvəlcə sətri `findByIdForUpdate` ilə lock edir (qəbul edilmiş pessimistic lock üsulu).
+  Author üçün `AuthorRepository.findByIdForUpdate` əlavə edildi. İkinci sorğu birincini gözləyir, sonra sətri tapmır
+  və 404 qaytarır. Unit testlərdə delete mock-ları `findByIdForUpdate`-ə keçirildi. `docs/design/transactions.md` və
+  README yeniləndi.
+- Status: Düzəldildi.
+
+### N-2. Yalnız Unicode boşluqdan ibarət ad/başlıq (`"\u2003"`, `"\u3000"`)
+- Mənbə: sahib.
+- Yoxlama: əvvəlcə uğursuz olmalı test yazıldı:
+  `AdminFeaturesIT.namesMadeOnlyOfUnicodeSpacesAre400` (author create/rename, book create/update, member
+  create/update, stock-adjustment reason; `"\u2003"`, `"\u3000"`, `" \u3000\t"`). **Test kod dəyişikliyi olmadan
+  yaşıl keçdi**: hər sorğu bir dənə "Boş ola bilməz" səhvi ilə 400 VALIDATION_FAILED aldı, heç nə yazılmadı.
+- Səbəb: Hibernate Validator 9.1.5-in `NotBlankValidator`-u `String.isBlank()` çağırır (javap ilə yoxlanıb). Bu da
+  `strip()` kimi `Character.isWhitespace` qaydasına əsaslanır. Ona görə `@NotBlank`-dan keçən ad `strip()`-dən sonra
+  heç vaxt `""` olmur.
+- Status: Bu versiyada təkrarlanmır, kod dəyişikliyi yoxdur. Test regressiya qoruyucusu kimi saxlanıldı (Hibernate
+  Validator köhnə `trim()` davranışına qayıtsa və ya `@NotBlank` silinsə, qırmızı olacaq).
+
+## Hazırkı test sayları
+`gradlew clean test integrationTest` — test 426, integrationTest 88, hamısı yaşıl.
 
 ## Rədd edilmiş (yoxlamadan keçməyən) tapıntılar
 - "Enum query parametri (`?status=FOO`) üçün test yoxdur" (`pr-test-analyzer`) — yanlışdır:

@@ -138,7 +138,7 @@ class MemberServiceTest {
 
         private MemberEntity storedMember() {
             MemberEntity member = new MemberEntity("N", "n@example.az", NOW);
-            when(repository.findById(ID)).thenReturn(Optional.of(member));
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.of(member));
             return member;
         }
 
@@ -176,7 +176,7 @@ class MemberServiceTest {
 
         @Test
         void unknownMemberIs404WithoutHistoryCheckOrDelete() {
-            when(repository.findById(ID)).thenReturn(Optional.empty());
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.delete(ID))
                     .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);

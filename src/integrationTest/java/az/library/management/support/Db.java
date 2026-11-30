@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -413,6 +414,23 @@ public final class Db {
             return null;
         } catch (SQLException e) {
             return e;
+        }
+    }
+
+    /** Runs a statement on a connection the test controls, e.g. one that keeps a transaction open. */
+    public static void execute(Connection connection, String sql, Object... params) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, params);
+            statement.execute();
+        }
+    }
+
+    /** Polls PostgreSQL until some session waits for a row lock (a request blocked by the test), at most 30 s. */
+    public void waitUntilASessionWaitsForALock() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (queryLong("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") == 0) {
+            assertThat(System.nanoTime()).as("a request waits for the lock within 30 s").isLessThan(deadline);
+            Thread.sleep(10);
         }
     }
 

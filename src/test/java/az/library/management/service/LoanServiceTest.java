@@ -115,6 +115,18 @@ class LoanServiceTest {
     }
 
     @Test
+    void anArchivedBookIsNotFoundForAMemberButArchivedForALibrarian() {
+        member(true);
+        book(1, true);
+        LoanCreateRequest request = new LoanCreateRequest(BOOK_ID, MEMBER_ID);
+
+        assertThatThrownBy(() -> service.borrow(request, OWNER))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.BOOK_NOT_FOUND);
+        assertThatThrownBy(() -> service.borrow(request, LIBRARIAN))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.BOOK_ARCHIVED);
+    }
+
+    @Test
     void borrowChecksMemberThenBookThenStockThenLimit() {
         when(memberRepository.findByIdForUpdate(MEMBER_ID)).thenReturn(Optional.empty());
         assertThat(borrowError()).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);

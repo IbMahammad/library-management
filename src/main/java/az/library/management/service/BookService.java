@@ -26,10 +26,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Catalogue administration: create, search, edit, archive and delete books. Edit, archive and reactivate load the book
- * with {@code findByIdForUpdate} (the same lock lending takes). Hibernate writes every column of a changed entity, so
- * without the lock an edit could write back an old stock value over a concurrent borrow. Delete needs no lock: the
- * foreign keys stop it if a loan or stock adjustment appears at the same moment.
+ * Catalogue administration: create, search, edit, archive and delete books. Edit, archive, reactivate and delete load
+ * the book with {@code findByIdForUpdate} (the same lock lending takes). Hibernate writes every column of a changed entity, so
+ * without the lock an edit could write back an old stock value over a concurrent borrow.
  *
  * <p>A duplicate ISBN is rejected by the unique constraint {@code uq_book_isbn}; GlobalExceptionHandler maps it to
  * 409 BOOK_ISBN_ALREADY_EXISTS. That also covers two requests racing for the same ISBN.
@@ -107,10 +106,12 @@ public class BookService {
     /**
      * Only a book without loans or stock adjustments can be deleted; otherwise it must be archived. If a loan is
      * created at the same moment, the foreign key fk_loan_book stops the delete and the client still gets 409.
+     * The row is locked first: when the same book is deleted twice at once (a double click), the second request waits,
+     * then finds no book and answers 404 (without the lock its DELETE would hit 0 rows and give 500).
      */
     @Transactional
     public void delete(long id) {
-        BookEntity book = bookRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        BookEntity book = lockBook(id);
         if (loanRepository.existsByBookId(id) || adjustmentRepository.existsByBookId(id)) {
             throw new ApiException(ErrorCode.BOOK_HAS_HISTORY);
         }

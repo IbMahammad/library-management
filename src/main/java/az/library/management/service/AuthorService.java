@@ -67,11 +67,13 @@ public class AuthorService {
 
     /**
      * Only an author without books can be deleted; otherwise the author must first be removed from those books. If a
-     * book is linked at the same moment, the foreign key fk_book_author_author stops the delete (still 409).
+     * book is linked at the same moment, the foreign key fk_book_author_author stops the delete (still 409). The row is
+     * locked first, so a second delete of the same author at the same moment waits and then answers 404 instead of 500.
      */
     @Transactional
     public void delete(long id) {
-        AuthorEntity author = findAuthor(id);
+        AuthorEntity author = authorRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTHOR_NOT_FOUND));
         if (bookRepository.existsByAuthorsId(id)) {
             throw new ApiException(ErrorCode.AUTHOR_HAS_BOOKS);
         }
