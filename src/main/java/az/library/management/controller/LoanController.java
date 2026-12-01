@@ -47,13 +47,13 @@ public class LoanController {
         return ResponseEntity.created(location).body(created);
     }
 
-    @Operation(summary = "Return a book")
+    @Operation(summary = "Return a book", description = "A MEMBER gets 404 LOAN_NOT_FOUND for another member's loan.")
     @PostMapping("/{id}/return")
     public LoanResponse returnLoan(@PathVariable("id") @Positive long id, CurrentUser user) {
         return loanService.returnLoan(id, user);
     }
 
-    @Operation(summary = "Get a loan")
+    @Operation(summary = "Get a loan", description = "A MEMBER gets 404 LOAN_NOT_FOUND for another member's loan.")
     @GetMapping("/{id}")
     public LoanResponse get(@PathVariable("id") @Positive long id, CurrentUser user) {
         return loanService.get(id, user);
@@ -62,7 +62,7 @@ public class LoanController {
     @Operation(summary = "List loans", description = "A MEMBER sees only their own loans.")
     @GetMapping
     public PageResponse<LoanResponse> list(
-            @Parameter(description = "Only loans of this member")
+            @Parameter(description = "Librarian: any member. Member: only their own id (another id is 403).")
             @RequestParam(name = "memberId", required = false) @Positive Long memberId,
             @Parameter(description = "Only loans in this status")
             @RequestParam(name = "status", required = false) LoanStatus status,

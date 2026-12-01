@@ -179,7 +179,7 @@ Təsdiqlənmiş Critical və ya High tapıntı yoxdur.
 - L-20 (`code-reviewer`): default dəyərlər həm `@DefaultValue`, həm yaml-da təkrarlanır. Parametrlər yenidən mənimsədilir
   (`archived = false`). `@Schema(name=...)` adları class adlarından fərqlənir. Paging qaydası `PageResponse`-dadır.
 - Status:
-  - L-10: Qəbul edildi (sahibin cavabı): 403 saxlanılır.
+  - L-10: Düzəldildi (sahibin cavabı) — üzv başqasının loan-u üçün də 404 LOAN_NOT_FOUND alır (GET və return), cavab mövcud olmayan id ilə eynidir.
   - L-11: Düzəldildi (sahibin cavabı) — üzv arxivlənmiş kitabı borrow edəndə 404 BOOK_NOT_FOUND alır (GET kimi),
     librarian 409 BOOK_ARCHIVED alır. Testlər: `LoanServiceTest.anArchivedBookIsNotFoundForAMemberButArchivedForALibrarian`,
     `AdminFeaturesIT.aMemberBorrowingAnArchivedBookGets404LikeOnGetButALibrarianGets409` (əvvəl 409 qaytarırdı).

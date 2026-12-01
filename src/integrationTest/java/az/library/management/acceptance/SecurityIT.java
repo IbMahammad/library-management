@@ -18,6 +18,7 @@ class SecurityIT extends AbstractAcceptanceIT {
     private static final String PASSWORD = "Secret123!";
     // Strength 4 keeps fixtures fast; BCrypt hashes of any strength verify with the application's encoder.
     private static final String HASH = new BCryptPasswordEncoder(4).encode(PASSWORD);
+    private static final String LOAN_NOT_FOUND_AZ = "Kitab götürmə qeydi tapılmadı";
 
     private Response login(String username, String password) {
         return api.anonymous().post("/api/auth/login", json("username", username, "password", password));
@@ -73,6 +74,30 @@ class SecurityIT extends AbstractAcceptanceIT {
     }
 
     @Test
+    void anotherMembersLoanLooksExactlyLikeALoanThatDoesNotExist() {
+        long book = db.book(2);
+        long aysel = db.member();
+        long othersLoan = db.activeLoan(book, db.member());
+        long missingLoan = othersLoan + 1000;
+        ApiClient asAysel = api.asMember(aysel);
+
+        for (String language : new String[]{null, "en"}) {
+            Response others = asAysel.get("/api/loans/" + othersLoan, language);
+            Response missing = asAysel.get("/api/loans/" + missingLoan, language);
+            assertThat(others.status()).as("%s / %s", others, missing).isEqualTo(missing.status()).isEqualTo(404);
+            assertThat(others.code()).isEqualTo(missing.code()).isEqualTo("LOAN_NOT_FOUND");
+            assertThat(others.json().path("status").asInt()).isEqualTo(missing.json().path("status").asInt());
+            assertThat(others.message()).isEqualTo(missing.message());
+        }
+        Response othersReturn = asAysel.returnLoan(othersLoan);
+        Response missingReturn = asAysel.returnLoan(missingLoan);
+        assertThat(othersReturn.status()).isEqualTo(missingReturn.status()).isEqualTo(404);
+        assertThat(othersReturn.code()).isEqualTo(missingReturn.code());
+        assertThat(othersReturn.message()).isEqualTo(missingReturn.message());
+        assertThat(db.availableCopies(book)).as("the other member's loan was not returned").isEqualTo(1);
+    }
+
+    @Test
     void aMemberBorrowsReturnsAndListsOnlyForThemselves() {
         long book = db.book(2);
         long aysel = db.member();
@@ -81,8 +106,9 @@ class SecurityIT extends AbstractAcceptanceIT {
         ApiClient asAysel = api.asMember(aysel);
 
         assertError(asAysel.borrow(book, other), 403, "FORBIDDEN", null);
-        assertError(asAysel.returnLoan(othersLoan), 403, "FORBIDDEN", null);
-        assertError(asAysel.getLoan(othersLoan), 403, "FORBIDDEN", null);
+        // Another member's loan is 404, not 403: a member must not learn that it exists.
+        assertError(asAysel.returnLoan(othersLoan), 404, "LOAN_NOT_FOUND", LOAN_NOT_FOUND_AZ);
+        assertError(asAysel.getLoan(othersLoan), 404, "LOAN_NOT_FOUND", LOAN_NOT_FOUND_AZ);
         assertError(asAysel.get("/api/loans?memberId=" + other), 403, "FORBIDDEN", null);
         assertThat(db.availableCopies(book)).as("nothing changed").isEqualTo(1);
 

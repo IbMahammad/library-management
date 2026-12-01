@@ -1,6 +1,7 @@
 package az.library.management.controller;
 
 import az.library.management.model.request.BookCreateRequest;
+import az.library.management.model.request.BookPatchRequest;
 import az.library.management.model.request.BookUpdateRequest;
 import az.library.management.model.request.StockAdjustmentRequest;
 import az.library.management.model.response.BookResponse;
@@ -24,6 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -67,7 +69,8 @@ public class BookController {
     public PageResponse<BookResponse> list(
             @Parameter(description = "Text in title, author or ISBN (case-insensitive)")
             @RequestParam(name = "q", required = false) @Size(max = 100) String q,
-            @Parameter(description = "true: only archived books; false: only books not archived")
+            @Parameter(description = "Librarian only: true = only archived, false = only active, empty = all. "
+                    + "Ignored for members (they always see active books only).")
             @RequestParam(name = "archived", required = false) Boolean archived,
             @ParameterObject Pageable pageable,
             CurrentUser user) {
@@ -78,6 +81,13 @@ public class BookController {
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public BookResponse update(@PathVariable("id") @Positive long id, @Valid @RequestBody BookUpdateRequest request) {
         return bookService.update(id, request);
+    }
+
+    @Operation(summary = "Partly edit a book",
+            description = "Changes only the fields sent; a missing or null field (also isbn) stays as it is.")
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public BookResponse patch(@PathVariable("id") @Positive long id, @Valid @RequestBody BookPatchRequest request) {
+        return bookService.patch(id, request);
     }
 
     @Operation(summary = "Archive a book")

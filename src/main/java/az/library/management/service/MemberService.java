@@ -5,6 +5,7 @@ import az.library.management.exceptions.ErrorCode;
 import az.library.management.mapper.MemberMapper;
 import az.library.management.model.entity.MemberEntity;
 import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.request.MemberPatchRequest;
 import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
@@ -75,6 +76,25 @@ public class MemberService {
     public MemberResponse update(long id, MemberUpdateRequest request) {
         MemberEntity member = lockMember(id);
         member.changeDetails(request.fullName().strip(), request.email().toLowerCase(Locale.ROOT));
+        return memberMapper.toResponse(memberRepository.saveAndFlush(member));
+    }
+
+    /**
+     * Changes only the fields that are not null in the request (see {@link MemberPatchRequest}). Same lock and e-mail
+     * rule as {@link #update}; the active flag is never touched.
+     */
+    @Transactional
+    public MemberResponse patch(long id, MemberPatchRequest request) {
+        MemberEntity member = lockMember(id);
+        String fullName = member.getFullName();
+        if (request.fullName() != null) {
+            fullName = request.fullName().strip();
+        }
+        String email = member.getEmail();
+        if (request.email() != null) {
+            email = request.email().toLowerCase(Locale.ROOT);
+        }
+        member.changeDetails(fullName, email);
         return memberMapper.toResponse(memberRepository.saveAndFlush(member));
     }
 

@@ -215,9 +215,18 @@ class LoanServiceTest {
 
         LoanEntity loan = activeLoan(newBook(1, 0, false), LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 15));
         when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+        // Another member's loan is reported as not found, so a member cannot learn that it exists.
         assertThatThrownBy(() -> service.returnLoan(LOAN_ID, OTHER_MEMBER))
-                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.LOAN_NOT_FOUND);
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.ACTIVE);
+        verify(bookRepository, never()).findByIdForUpdate(anyLong());
+
+        when(loanRepository.findById(LOAN_ID)).thenReturn(Optional.of(loan));
+        assertThatThrownBy(() -> service.get(LOAN_ID, OTHER_MEMBER))
+                .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.LOAN_NOT_FOUND);
+        // The owner and a librarian still see it.
+        assertThat(service.get(LOAN_ID, OWNER).status()).isEqualTo(LoanStatus.ACTIVE);
+        assertThat(service.get(LOAN_ID, LIBRARIAN).status()).isEqualTo(LoanStatus.ACTIVE);
 
         assertThatThrownBy(() -> service.list(MEMBER_ID, null, false, OTHER_MEMBER, PAGE))
                 .extracting(e -> ((ApiException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);

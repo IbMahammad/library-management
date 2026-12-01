@@ -112,6 +112,22 @@ class LoanControllerTest extends WebSliceTestBase {
     }
 
     @Test
+    void memberGetsTheNotFoundBodyForALoanTheyMayNotSee() throws Exception {
+        given(loanService.get(eq(10L), any())).willThrow(new ApiException(ErrorCode.LOAN_NOT_FOUND));
+        given(loanService.returnLoan(eq(10L), any())).willThrow(new ApiException(ErrorCode.LOAN_NOT_FOUND));
+
+        mvc.perform(get("/api/loans/10").with(member(7)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.code").value("LOAN_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Kitab götürmə qeydi tapılmadı"));
+        mvc.perform(post("/api/loans/10/return").with(member(7)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("LOAN_NOT_FOUND"));
+    }
+
+    @Test
     void listPassesFiltersAndPaging() throws Exception {
         given(loanService.list(eq(2L), eq(LoanStatus.ACTIVE), org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).willReturn(new PageResponse<>(List.of(ACTIVE), 1, 5, 6, 2));
 

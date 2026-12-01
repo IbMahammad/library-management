@@ -1,6 +1,7 @@
 package az.library.management.controller;
 
 import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.request.MemberPatchRequest;
 import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
@@ -21,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -80,6 +82,14 @@ public class MemberController {
     public MemberResponse update(@PathVariable("id") @Positive long id,
                                  @Valid @RequestBody MemberUpdateRequest request) {
         return memberService.update(id, request);
+    }
+
+    @Operation(summary = "Partly edit a member",
+            description = "Changes only the fields sent; a missing or null field stays as it is.")
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public MemberResponse patch(@PathVariable("id") @Positive long id,
+                                @Valid @RequestBody MemberPatchRequest request) {
+        return memberService.patch(id, request);
     }
 
     @Operation(summary = "Deactivate a member")

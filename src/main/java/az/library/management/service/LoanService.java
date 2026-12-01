@@ -27,7 +27,7 @@ import java.time.LocalDate;
 /**
  * Borrow and return. Each runs in one transaction and locks rows in a fixed order (member then book, loan then book),
  * so concurrent requests never oversell and never exceed the member limit (see docs/design/transactions.md).
- * A MEMBER may only borrow, return and read their own loans.
+ * A MEMBER may only borrow, return and read their own loans; another member's loan is 404 LOAN_NOT_FOUND for them.
  */
 @Service
 @RequiredArgsConstructor
@@ -64,7 +64,8 @@ public class LoanService {
         LoanEntity loan = loanRepository.findByIdForUpdate(loanId)
                 .orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
         if (!user.mayActFor(loan.getMember().getId())) {
-            throw new ApiException(ErrorCode.FORBIDDEN);
+            // 404, not 403: a 403 would tell the member that a loan with this id exists.
+            throw new ApiException(ErrorCode.LOAN_NOT_FOUND);
         }
         loan.markReturned(today());
 
@@ -77,7 +78,8 @@ public class LoanService {
     public LoanResponse get(long id, CurrentUser user) {
         LoanEntity loan = loanRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.LOAN_NOT_FOUND));
         if (!user.mayActFor(loan.getMember().getId())) {
-            throw new ApiException(ErrorCode.FORBIDDEN);
+            // 404, not 403: a 403 would tell the member that a loan with this id exists.
+            throw new ApiException(ErrorCode.LOAN_NOT_FOUND);
         }
         return loanMapper.toResponse(loan);
     }

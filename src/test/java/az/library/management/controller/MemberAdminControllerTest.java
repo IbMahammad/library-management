@@ -2,6 +2,7 @@ package az.library.management.controller;
 
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
+import az.library.management.model.request.MemberPatchRequest;
 import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
@@ -26,8 +27,10 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -134,6 +137,123 @@ class MemberAdminControllerTest extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
         verify(memberService, never()).update(anyLong(), any());
+    }
+
+    // ------------------------------------------------------------------------------------------ PATCH /members/{id}
+
+    @Test
+    void patchReturns200WithMemberAndPassesOnlyTheSentField() throws Exception {
+        given(memberService.patch(eq(7L), any())).willReturn(MEMBER);
+
+        mvc.perform(patch("/api/members/7").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"Aysel@Example.az\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.fullName").value("Aysel Məmmədova"))
+                .andExpect(jsonPath("$.email").value("aysel@example.az"))
+                .andExpect(jsonPath("$.active").value(true));
+
+        verify(memberService).patch(7L, new MemberPatchRequest(null, "Aysel@Example.az"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"fullName\":null,\"email\":null}"})
+    void patchWithEmptyBodyOrOnlyNullsPassesNoChanges(String json) throws Exception {
+        given(memberService.patch(eq(7L), any())).willReturn(MEMBER);
+
+        mvc.perform(patch("/api/members/7").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isOk());
+
+        verify(memberService).patch(7L, new MemberPatchRequest(null, null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"fullName\":\"\"}|fullName",
+            "{\"fullName\":\"  \"}|fullName",
+            "{\"email\":\"\"}|email",
+            "{\"email\":\"   \"}|email",
+            "{\"email\":\"not-an-email\"}|email",
+            "{\"email\":\"a b@c.az\"}|email"
+    })
+    void patchRejectsInvalidFieldsThatAreSent(String spec) throws Exception {
+        String[] parts = spec.split("\\|");
+        MvcResult result = mvc.perform(patch("/api/members/7").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
+                .andReturn();
+        assertNoLeak(result);
+        verify(memberService, never()).patch(anyLong(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"active", "id", "createdAt", "role"})
+    void patchRejectsServerOwnedAndUnknownProperties(String property) throws Exception {
+        String value = property.equals("active") ? "false" : "\"x\"";
+        MvcResult result = mvc.perform(patch("/api/members/7").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"A\",\"" + property + "\":" + value + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value(property))
+                .andReturn();
+        assertNoLeak(result);
+        verify(memberService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchWithoutTokenIs401() throws Exception {
+        mvc.perform(patch("/api/members/7").with(anonymous()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verify(memberService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchByAMemberIs403EvenOnTheirOwnRecord() throws Exception {
+        mvc.perform(patch("/api/members/7").with(member(7)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"A\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        // Only GET /api/members/me is open to a MEMBER; PATCH on it is a librarian URL like every other one.
+        mvc.perform(patch("/api/members/me").with(member(7)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"A\"}"))
+                .andExpect(status().isForbidden());
+        verify(memberService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchOfUnknownMemberIs404() throws Exception {
+        given(memberService.patch(eq(9L), any())).willThrow(new ApiException(ErrorCode.MEMBER_NOT_FOUND));
+
+        MvcResult result = mvc.perform(patch("/api/members/9").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Üzv tapılmadı"))
+                .andReturn();
+        assertNoLeak(result);
+    }
+
+    @Test
+    void patchWithTakenEmailIs409() throws Exception {
+        given(memberService.patch(eq(7L), any())).willThrow(new ApiException(ErrorCode.MEMBER_EMAIL_ALREADY_EXISTS));
+
+        mvc.perform(patch("/api/members/7").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"a@b.az\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEMBER_EMAIL_ALREADY_EXISTS"))
+                .andExpect(jsonPath("$.message").value("Bu e-poçt ünvanı ilə üzv artıq mövcuddur"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "seven"})
+    void patchWithInvalidPathIdIsInvalidParameter(String id) throws Exception {
+        mvc.perform(patch("/api/members/" + id).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
+                .andExpect(jsonPath("$.errors[0].field").value("id"));
+        verify(memberService, never()).patch(anyLong(), any());
     }
 
     // ------------------------------------------------------------------------------------------ deactivate / reactivate

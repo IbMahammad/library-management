@@ -461,6 +461,52 @@
           }
         },
         {
+          "name": "Patch book (title only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const book = pm.response.json();",
+                  "pm.test(\"title changed\", () => pm.expect(book.title).to.include(\"PATCH\"));",
+                  "pm.test(\"fields not sent stay the same\", () => {",
+                  "    pm.expect(book.authors.map(a => a.id)).to.eql([4]);",
+                  "    pm.expect(book.totalCopies).to.eql(2);",
+                  "    pm.expect(book.archived).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{newBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{newBookId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman kitabı PATCH {{$timestamp}}\"\n}"
+            }
+          }
+        },
+        {
           "name": "Add copies (stock adjustment)",
           "event": [
             {
@@ -1032,6 +1078,51 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"fullName\": \"Postman Üzvü Redaktə\",\n  \"email\": \"postman.edited.{{$timestamp}}@example.az\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch member (e-mail only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const m = pm.response.json();",
+                  "pm.test(\"e-mail changed and stored lower-case\", () => pm.expect(m.email).to.match(/^postman\\.patched\\.\\d+@example\\.az$/));",
+                  "pm.test(\"fields not sent stay the same\", () => {",
+                  "    pm.expect(m.fullName).to.eql(\"Postman Üzvü Redaktə\");",
+                  "    pm.expect(m.active).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/members/{{newMemberId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "members",
+                "{{newMemberId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"Postman.Patched.{{$timestamp}}@Example.az\"\n}"
             }
           }
         },
@@ -1984,20 +2075,21 @@
           }
         },
         {
-          "name": "Member returns another member's loan -> 403",
+          "name": "Member returns another member's loan -> 404",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));",
-                  "pm.test(\"JSON error with code FORBIDDEN\", () => {",
+                  "pm.test(\"status 404 (the loan's existence is not revealed)\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"JSON error with code LOAN_NOT_FOUND\", () => {",
                   "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
                   "    const p = pm.response.json();",
-                  "    pm.expect(p.code).to.eql(\"FORBIDDEN\");",
-                  "    pm.expect(p.status).to.eql(403);",
-                  "});"
+                  "    pm.expect(p.code).to.eql(\"LOAN_NOT_FOUND\");",
+                  "    pm.expect(p.status).to.eql(404);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.eql(\"Kitab götürmə qeydi tapılmadı\"));"
                 ]
               }
             }

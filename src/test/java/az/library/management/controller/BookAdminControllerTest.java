@@ -2,6 +2,7 @@ package az.library.management.controller;
 
 import az.library.management.exceptions.ErrorCode;
 import az.library.management.exceptions.ApiException;
+import az.library.management.model.request.BookPatchRequest;
 import az.library.management.model.request.BookUpdateRequest;
 import az.library.management.model.response.BookResponse;
 import az.library.management.model.response.PageResponse;
@@ -27,8 +28,10 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -188,6 +191,152 @@ class BookAdminControllerTest extends WebSliceTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[0].field").value("id"));
         verify(bookService, never()).update(anyLong(), any());
+    }
+
+    // ------------------------------------------------------------------------------------------ PATCH /books/{id}
+
+    @Test
+    void patchReturns200WithBookAndPassesOnlyTheSentField() throws Exception {
+        given(bookService.patch(eq(1L), any())).willReturn(BOOK);
+
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Əli və Nino\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.title").value("Əli və Nino"))
+                .andExpect(jsonPath("$.totalCopies").value(5))
+                .andExpect(jsonPath("$.availableCopies").value(3));
+
+        verify(bookService).patch(1L, new BookPatchRequest("Əli və Nino", null, null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"title\":null,\"authorIds\":null,\"isbn\":null}"})
+    void patchWithEmptyBodyOrOnlyNullsPassesNoChanges(String json) throws Exception {
+        given(bookService.patch(eq(1L), any())).willReturn(BOOK);
+
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1));
+
+        verify(bookService).patch(1L, new BookPatchRequest(null, null, null));
+    }
+
+    @Test
+    void patchIgnoresDuplicateAuthorIdsLikePut() throws Exception {
+        given(bookService.patch(eq(1L), any())).willReturn(BOOK);
+
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content("{\"authorIds\":[1,1,2]}"))
+                .andExpect(status().isOk());
+
+        verify(bookService).patch(1L, new BookPatchRequest(null, Set.of(1L, 2L), null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"title\":\"\"}|title",
+            "{\"title\":\"   \"}|title",
+            "{\"title\":\" 　\"}|title",
+            "{\"authorIds\":[]}|authorIds",
+            "{\"authorIds\":[1,2,3,4,5,6,7,8,9,10,11]}|authorIds",
+            "{\"isbn\":\"abc\"}|isbn",
+            "{\"isbn\":\"\"}|isbn",
+            "{\"isbn\":\"978-9952-34-123-4-5\"}|isbn"
+    })
+    void patchRejectsInvalidFieldsThatAreSent(String spec) throws Exception {
+        String[] parts = spec.split("\\|");
+        MvcResult result = mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content(parts[0]))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.path").value("/api/books/1"))
+                .andExpect(jsonPath("$.errors[*].field", hasItem(parts[1])))
+                .andReturn();
+        assertNoLeak(result);
+        verify(bookService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchWithBlankTitleHasTheSameMessageAsPut() throws Exception {
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("title"))
+                .andExpect(jsonPath("$.errors[0].message").value("Boş ola bilməz"));
+        mvc.perform(put("/api/books/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\" \",\"authorIds\":[1]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("title"))
+                .andExpect(jsonPath("$.errors[0].message").value("Boş ola bilməz"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"availableCopies", "totalCopies", "archived", "id", "createdAt", "somethingElse"})
+    void patchRejectsServerOwnedAndUnknownProperties(String property) throws Exception {
+        String value = property.equals("archived") ? "false" : "3";
+        MvcResult result = mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"T\",\"" + property + "\":" + value + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value(property))
+                .andReturn();
+        assertNoLeak(result);
+        verify(bookService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchWithoutTokenIs401() throws Exception {
+        mvc.perform(patch("/api/books/1").with(anonymous()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verify(bookService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchByAMemberIs403() throws Exception {
+        mvc.perform(patch("/api/books/1").with(member(7)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"T\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verify(bookService, never()).patch(anyLong(), any());
+    }
+
+    @Test
+    void patchOfUnknownBookIs404() throws Exception {
+        given(bookService.patch(eq(9L), any())).willThrow(new ApiException(ErrorCode.BOOK_NOT_FOUND));
+
+        MvcResult result = mvc.perform(patch("/api/books/9").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("BOOK_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Kitab tapılmadı"))
+                .andReturn();
+        assertNoLeak(result);
+    }
+
+    @Test
+    void patchWithUnknownAuthorIs404AndTakenIsbnIs409() throws Exception {
+        given(bookService.patch(eq(1L), any()))
+                .willThrow(new ApiException(ErrorCode.AUTHOR_NOT_FOUND))
+                .willThrow(new ApiException(ErrorCode.BOOK_ISBN_ALREADY_EXISTS));
+
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON).content("{\"authorIds\":[999]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AUTHOR_NOT_FOUND"));
+        mvc.perform(patch("/api/books/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isbn\":\"978-0-00-000000-2\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOK_ISBN_ALREADY_EXISTS"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc"})
+    void patchWithInvalidPathIdIsInvalidParameter(String id) throws Exception {
+        mvc.perform(patch("/api/books/" + id).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
+                .andExpect(jsonPath("$.errors[0].field").value("id"));
+        verify(bookService, never()).patch(anyLong(), any());
     }
 
     // ------------------------------------------------------------------------------------------ archive / reactivate

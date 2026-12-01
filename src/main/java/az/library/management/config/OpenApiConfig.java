@@ -6,6 +6,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springdoc.core.customizers.OperationCustomizer;
 import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,5 +32,20 @@ public class OpenApiConfig {
                         .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 // Every operation needs the token unless it declares an empty @SecurityRequirements (login).
                 .addSecurityItem(new SecurityRequirement().addList(BEARER));
+    }
+
+    /**
+     * Lists are always ordered by id (PageResponse.orderedById), so the "sort" parameter of Pageable would do nothing:
+     * remove it from every operation. A method-level @Parameter(hidden = true) cannot hide it, because springdoc's
+     * Pageable model already annotates its own sort field.
+     */
+    @Bean
+    public OperationCustomizer hideSortParameter() {
+        return (operation, handlerMethod) -> {
+            if (operation.getParameters() != null) {
+                operation.getParameters().removeIf(parameter -> "sort".equals(parameter.getName()));
+            }
+            return operation;
+        };
     }
 }

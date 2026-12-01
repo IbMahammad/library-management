@@ -50,16 +50,18 @@ Send `Authorization: Bearer <accessToken>` with every other request. Tokens are 
 |---|---|---|
 | `POST /api/auth/login`, `/v3/api-docs/**`, `/swagger-ui/**`, `/actuator/health/**` | public | public |
 | `GET /api/books`, `GET /api/books/{id}` | all books | only books that are not archived (an archived one is 404) |
-| `POST/PUT/DELETE /api/books/**`, archive, reactivate, stock adjustments (incl. `GET .../stock-adjustments`) | yes | 403 |
+| `POST/PUT/PATCH/DELETE /api/books/**`, archive, reactivate, stock adjustments (incl. `GET .../stock-adjustments`) | yes | 403 |
 | `GET /api/authors`, `GET /api/authors/{id}` | yes | yes |
 | `POST/PUT/DELETE /api/authors/**` | yes | 403 |
 | `GET /api/members/me` | 403 | own member record |
 | every other `/api/members/**` | yes | 403 |
 | `POST /api/loans` | for any member | only with their own `memberId` (another → 403) |
-| `POST /api/loans/{id}/return`, `GET /api/loans/{id}` | any loan | only their own loans (403) |
+| `POST /api/loans/{id}/return`, `GET /api/loans/{id}` | any loan | only their own loans (another member's loan → 404 `LOAN_NOT_FOUND`, the same answer as for an id that does not exist) |
 | `GET /api/loans` (`memberId`, `status`, `overdue` filters) | all loans | only their own (`memberId` of someone else → 403) |
 
-- No or invalid/expired token → **401** `UNAUTHORIZED`; wrong role or someone else's data → **403** `FORBIDDEN`.
+- No or invalid/expired token → **401** `UNAUTHORIZED`; wrong role or acting for another member (borrow, list) →
+  **403** `FORBIDDEN`. A member must never learn that another member's data exists, so reading or returning another
+  member's loan is **404** `LOAN_NOT_FOUND` (like an archived book, which is 404 for a member).
 - Login: wrong username and wrong password give the same 401 and cost one BCrypt check each (a dummy hash is used for
   unknown users). A password longer than 72 bytes (BCrypt's limit) is also a plain 401. After **5 failed logins for
   one IP + username within 15 minutes** → **429** `TOO_MANY_ATTEMPTS` (in memory, per instance). An attempt is
@@ -93,8 +95,10 @@ How concurrency is made safe (row locks in a fixed order) is explained in
 | Task | Endpoint | Rules |
 |---|---|---|
 | Fix a book's title, authors, ISBN | `PUT /api/books/{id}` `{title, authorIds, isbn}` | Replaces all three; an omitted or `null` `isbn` removes it. `authorIds`: 1–10 ids of existing authors (duplicates ignored, unknown id → 404 `AUTHOR_NOT_FOUND`). ISBN stays unique (409 `BOOK_ISBN_ALREADY_EXISTS`). |
+| Change only some of them | `PATCH /api/books/{id}` `{title?, authorIds?, isbn?}` | Only the fields sent change; a missing or `null` field stays as it is, so PATCH never removes the ISBN (use PUT). A field that is sent follows the PUT rules and gives the same errors. `{}` → 200, nothing changed. Archived books behave as with PUT. |
 | Manage authors | `POST /api/authors {fullName}`, `GET /api/authors?q=`, `GET/PUT/DELETE /api/authors/{id}` | The name is stored as entered (stripped) and is unique case-insensitively (409 `AUTHOR_ALREADY_EXISTS`). Delete only an author without books (409 `AUTHOR_HAS_BOOKS`). |
 | Fix a member's name, e-mail | `PUT /api/members/{id}` | E-mail is stored lower-case and stays unique (409 `MEMBER_EMAIL_ALREADY_EXISTS`). |
+| Change only the name or the e-mail | `PATCH /api/members/{id}` `{fullName?, email?}` | Only the fields sent change; a missing or `null` field stays as it is. Same rules and errors as PUT; `active` cannot be sent. |
 | Add / withdraw copies | `POST /api/books/{id}/stock-adjustments` `{type: ADD\|WITHDRAW, copies, reason}` | `ADD`: total ≤ 10000, else 409 `TOTAL_COPIES_LIMIT_EXCEEDED`. `WITHDRAW` takes only copies on the shelf, else 409 `NOT_ENOUGH_AVAILABLE_COPIES`. |
 | Stock history | `GET /api/books/{id}/stock-adjustments` | Oldest first, with the stock after each change. |
 | Archive / reactivate a book | `POST /api/books/{id}/archive`, `/reactivate` | Allowed with active loans; repeating it changes nothing. |

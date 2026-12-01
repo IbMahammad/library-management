@@ -255,8 +255,8 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
 
     @Test
     void unsupportedMethodIs405WithAllowHeader() throws Exception {
-        // PATCH is not supported on a book (DELETE and PUT are, since the administrator endpoints were added).
-        mvc.perform(patch("/api/books/1"))
+        // PATCH is not supported on the archive action (only POST is); PATCH /api/books/{id} itself is an endpoint.
+        mvc.perform(patch("/api/books/1/archive"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().exists("Allow"))
                 .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));

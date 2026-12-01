@@ -1,0 +1,123 @@
+%% Library Management API - layered architecture (Spring Boot 4, Java 21, PostgreSQL 18)
+%% View: VS Code "Mermaid Preview", IntelliJ Mermaid plugin, or https://mermaid.live
+flowchart TB
+    client(["Client<br/>Postman / Swagger UI"])
+
+    subgraph app["Spring Boot app (Docker: app, :8080)"]
+        direction TB
+
+        subgraph sec["Security (stateless JWT, HS256)"]
+            direction LR
+            secCfg["SecurityConfig<br/>URL rules: LIBRARIAN / MEMBER"]
+            jwt["JwtDecoder / JwtEncoder<br/>(OAuth2 resource server)"]
+            curUser["CurrentUserArgumentResolver<br/>→ CurrentUser"]
+            limiter["LoginAttemptLimiter"]
+            secErr["SecurityProblemHandler<br/>401 / 403"]
+        end
+
+        subgraph ctrl["Controllers (REST /api/**)"]
+            direction LR
+            authC["AuthController<br/>/api/auth/login"]
+            authorC["AuthorController<br/>/api/authors"]
+            bookC["BookController<br/>/api/books<br/>+ /{id}/stock-adjustments"]
+            memberC["MemberController<br/>/api/members"]
+            loanC["LoanController<br/>/api/loans"]
+        end
+
+        geh["GlobalExceptionHandler<br/>ApiException + ErrorCode → ErrorResponse<br/>(MessageSource: az / en)"]
+
+        subgraph svc["Services (@Transactional business rules)"]
+            direction LR
+            authS["AuthService"]
+            authorS["AuthorService"]
+            bookS["BookService"]
+            stockS["StockAdjustmentService"]
+            memberS["MemberService"]
+            loanS["LoanService"]
+        end
+
+        mappers["Mappers<br/>Entity ↔ Request / Response DTO"]
+
+        subgraph repo["Repositories (Spring Data JPA)"]
+            direction LR
+            userR["AppUserRepository"]
+            authorR["AuthorRepository"]
+            bookR["BookRepository"]
+            stockR["StockAdjustmentRepository"]
+            memberR["MemberRepository"]
+            loanR["LoanRepository"]
+        end
+
+        subgraph cfg["Config"]
+            direction LR
+            props["LibraryProperties<br/>SecurityProperties"]
+            clock["TimeConfig → Clock<br/>(business zone Asia/Baku)"]
+            misc["OpenApiConfig · LocaleConfig · WebConfig"]
+        end
+    end
+
+    subgraph db["PostgreSQL 18 (Docker: db) · schema by Liquibase"]
+        direction LR
+        tUser[("app_user")]
+        tAuthor[("author")]
+        tBookAuthor[("book_author")]
+        tBook[("book")]
+        tStock[("book_stock_adjustment")]
+        tMember[("member")]
+        tLoan[("loan")]
+    end
+
+    %% request flow
+    client -- "HTTP + Bearer JWT" --> sec
+    sec --> ctrl
+    sec -. "auth errors" .-> secErr
+    ctrl -. "exceptions" .-> geh
+
+    %% controller → service
+    authC --> authS
+    authorC --> authorS
+    bookC --> bookS
+    bookC --> stockS
+    memberC --> memberS
+    loanC --> loanS
+
+    %% service → repository
+    authS --> userR
+    authS --> limiter
+    authS --> jwt
+    authorS --> authorR
+    authorS --> bookR
+    bookS --> bookR
+    bookS --> authorR
+    bookS --> loanR
+    bookS --> stockR
+    stockS --> bookR
+    stockS --> stockR
+    memberS --> memberR
+    memberS --> loanR
+    loanS --> loanR
+    loanS --> bookR
+    loanS --> memberR
+
+    svc --> mappers
+    svc -.-> cfg
+
+    %% repository → table
+    userR --> tUser
+    authorR --> tAuthor
+    bookR --> tBook
+    stockR --> tStock
+    memberR --> tMember
+    loanR --> tLoan
+
+    %% table relations (FKs)
+    tBook --- tBookAuthor --- tAuthor
+    tLoan -- "book_id" --> tBook
+    tLoan -- "member_id" --> tMember
+    tStock -- "book_id" --> tBook
+    tUser -. "member_id" .-> tMember
+
+    classDef ext fill:#eef,stroke:#557
+    classDef table fill:#efe,stroke:#575
+    class client ext
+    class tUser,tAuthor,tBookAuthor,tBook,tStock,tMember,tLoan table

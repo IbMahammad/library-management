@@ -57,11 +57,12 @@ class OpenApiDocumentTest {
 
     private static final List<String> ENDPOINTS = List.of(
             "POST /api/auth/login",
-            "POST /api/books", "GET /api/books", "GET /api/books/{id}", "PUT /api/books/{id}",
-            "DELETE /api/books/{id}", "POST /api/books/{id}/archive", "POST /api/books/{id}/reactivate",
+            "POST /api/books", "GET /api/books", "GET /api/books/{id}", "PUT /api/books/{id}", "PATCH /api/books/{id}",
+            "DELETE /api/books/{id}","POST /api/books/{id}/archive", "POST /api/books/{id}/reactivate",
             "POST /api/books/{id}/stock-adjustments", "GET /api/books/{id}/stock-adjustments",
             "POST /api/members", "GET /api/members", "GET /api/members/me", "GET /api/members/{id}",
-            "PUT /api/members/{id}", "DELETE /api/members/{id}", "POST /api/members/{id}/deactivate",
+            "PUT /api/members/{id}", "PATCH /api/members/{id}", "DELETE /api/members/{id}",
+            "POST /api/members/{id}/deactivate",
             "POST /api/members/{id}/reactivate",
             "POST /api/loans", "GET /api/loans", "GET /api/loans/{id}", "POST /api/loans/{id}/return",
             "POST /api/authors", "GET /api/authors", "GET /api/authors/{id}", "PUT /api/authors/{id}",
@@ -104,6 +105,8 @@ class OpenApiDocumentTest {
                 // Request bodies reject unknown properties
                 .andExpect(jsonPath("$.components.schemas.CreateBookRequest.additionalProperties").value(false))
                 .andExpect(jsonPath("$.components.schemas.UpdateMemberRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.PatchBookRequest.additionalProperties").value(false))
+                .andExpect(jsonPath("$.components.schemas.PatchMemberRequest.additionalProperties").value(false))
                 .andReturn();
 
         JsonNode doc = JsonMapper.builder().build()
@@ -136,6 +139,15 @@ class OpenApiDocumentTest {
         assertThat(parameterNames(operations.get("GET /api/books"))).contains("q", "archived", "page", "size");
         assertThat(parameterNames(operations.get("GET /api/members"))).contains("q", "active", "page", "size");
         assertThat(parameterNames(operations.get("GET /api/loans"))).contains("memberId", "status", "overdue", "page");
+
+        // Lists are always ordered by id (PageResponse.orderedById), so "sort" is hidden; page and size stay.
+        for (String list : List.of("GET /api/books", "GET /api/members", "GET /api/authors", "GET /api/loans",
+                "GET /api/books/{id}/stock-adjustments")) {
+            assertThat(parameterNames(operations.get(list))).as(list + " parameters").contains("page", "size");
+        }
+        for (Map.Entry<String, JsonNode> entry : operations.entrySet()) {
+            assertThat(parameterNames(entry.getValue())).as(entry.getKey() + " parameters").doesNotContain("sort");
+        }
     }
 
     private static List<String> responseCodes(JsonNode operation) {

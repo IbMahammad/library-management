@@ -6,6 +6,7 @@ import az.library.management.mapper.BookMapper;
 import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.entity.BookEntity;
 import az.library.management.model.request.BookCreateRequest;
+import az.library.management.model.request.BookPatchRequest;
 import az.library.management.model.request.BookUpdateRequest;
 import az.library.management.model.response.BookResponse;
 import az.library.management.model.response.PageResponse;
@@ -86,6 +87,29 @@ public class BookService {
         Set<AuthorEntity> authors = findAuthors(request.authorIds());
         book.changeDetails(request.title().strip(), request.isbn());
         book.replaceAuthors(authors);
+        return bookMapper.toResponse(bookRepository.saveAndFlush(book));
+    }
+
+    /**
+     * Changes only the fields that are not null in the request (see {@link BookPatchRequest}). Same lock, author check
+     * and ISBN rule as {@link #update}; stock and the archived flag are never touched.
+     */
+    @Transactional
+    public BookResponse patch(long id, BookPatchRequest request) {
+        BookEntity book = lockBook(id);
+        // Authors first: an unknown author id fails before anything is changed.
+        if (request.authorIds() != null) {
+            book.replaceAuthors(findAuthors(request.authorIds()));
+        }
+        String title = book.getTitle();
+        if (request.title() != null) {
+            title = request.title().strip();
+        }
+        String isbn = book.getIsbn();
+        if (request.isbn() != null) {
+            isbn = request.isbn();
+        }
+        book.changeDetails(title, isbn);
         return bookMapper.toResponse(bookRepository.saveAndFlush(book));
     }
 

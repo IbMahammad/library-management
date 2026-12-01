@@ -20,7 +20,7 @@ Folders: **Auth** → **Books** → **Members** → **Loans** → **Security neg
 - Every request checks the status code and the key fields; errors are checked for `application/json`, the exact
   `code` and `status` (and the Azerbaijani/English `message` where the business rules name it).
 - Negative cases: no or invalid token → 401, member on an admin endpoint → 403, member borrowing for another member
-  → 403, member returning someone else's loan → 403, 0-stock book → 409 `BOOK_UNAVAILABLE`, 4th loan → 409
+  → 403, member returning someone else's loan → 404 `LOAN_NOT_FOUND`, 0-stock book → 409 `BOOK_UNAVAILABLE`, 4th loan → 409
   `LOAN_LIMIT_REACHED`, double return → 409 `LOAN_ALREADY_RETURNED`, archived book → 409 `BOOK_ARCHIVED` for the
   librarian but 404 `BOOK_NOT_FOUND` for a member (read or borrow), inactive member → 409 `MEMBER_INACTIVE`, duplicate
   ISBN / e-mail → 409.

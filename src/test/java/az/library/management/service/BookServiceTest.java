@@ -7,6 +7,7 @@ import az.library.management.model.entity.AuthorEntity;
 import az.library.management.model.entity.BookEntity;
 import az.library.management.model.enums.UserRole;
 import az.library.management.model.request.BookCreateRequest;
+import az.library.management.model.request.BookPatchRequest;
 import az.library.management.model.request.BookUpdateRequest;
 import az.library.management.model.response.BookResponse;
 import az.library.management.model.response.PageResponse;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -163,6 +165,109 @@ class BookServiceTest {
                     .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.AUTHOR_NOT_FOUND);
             assertThat(book.getTitle()).isEqualTo("Old title");
             verify(repository, never()).saveAndFlush(any());
+        }
+    }
+
+    @Nested
+    class Patch {
+
+        @Test
+        void titleAloneIsChangedAndStrippedTheRestStaysTheSame() {
+            BookEntity book = lockedBook();
+
+            BookResponse response = service.patch(ID, new BookPatchRequest(" New title ", null, null));
+
+            verify(repository).findByIdForUpdate(ID);
+            assertThat(response.title()).isEqualTo("New title");
+            assertThat(response.isbn()).isEqualTo("111-1111111");
+            assertThat(response.authors()).containsExactly(new BookResponse.BookAuthor(1L, "Qurban Səid"));
+            assertThat(book.getTotalCopies()).isEqualTo(5);
+            assertThat(book.getAvailableCopies()).isEqualTo(3);
+            verify(authorRepository, never()).findAllById(any());
+        }
+
+        @Test
+        void authorsAloneAreReplacedTheRestStaysTheSame() {
+            lockedBook();
+            when(authorRepository.findAllById(Set.of(2L))).thenReturn(List.of(YUSIF));
+
+            BookResponse response = service.patch(ID, new BookPatchRequest(null, Set.of(2L), null));
+
+            assertThat(response.authors()).containsExactly(new BookResponse.BookAuthor(2L, "Yusif Vəzir Çəmənzəminli"));
+            assertThat(response.title()).isEqualTo("Old title");
+            assertThat(response.isbn()).isEqualTo("111-1111111");
+        }
+
+        @Test
+        void isbnAloneIsChangedTheRestStaysTheSame() {
+            lockedBook();
+
+            BookResponse response = service.patch(ID, new BookPatchRequest(null, null, "978-9952-34-123-4"));
+
+            assertThat(response.isbn()).isEqualTo("978-9952-34-123-4");
+            assertThat(response.title()).isEqualTo("Old title");
+            assertThat(response.authors()).containsExactly(new BookResponse.BookAuthor(1L, "Qurban Səid"));
+        }
+
+        @Test
+        void emptyRequestChangesNothingButStillLocksTheBook() {
+            BookEntity book = lockedBook();
+
+            BookResponse response = service.patch(ID, new BookPatchRequest(null, null, null));
+
+            verify(repository).findByIdForUpdate(ID);
+            assertThat(response.title()).isEqualTo("Old title");
+            assertThat(response.isbn()).as("null means keep, PATCH never removes the ISBN").isEqualTo("111-1111111");
+            assertThat(response.authors()).containsExactly(new BookResponse.BookAuthor(1L, "Qurban Səid"));
+            assertThat(book.getTotalCopies()).isEqualTo(5);
+            assertThat(book.getAvailableCopies()).isEqualTo(3);
+            assertThat(book.isArchived()).isFalse();
+            verify(authorRepository, never()).findAllById(any());
+        }
+
+        @Test
+        void anArchivedBookCanBePatchedLikeWithPutAndStaysArchived() {
+            BookEntity book = lockedBook();
+            book.archive();
+
+            BookResponse response = service.patch(ID, new BookPatchRequest("New", null, null));
+
+            assertThat(response.title()).isEqualTo("New");
+            assertThat(response.archived()).isTrue();
+        }
+
+        @Test
+        void unknownBookIs404WithoutLoadingAuthors() {
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.patch(ID, new BookPatchRequest("T", Set.of(1L), null)))
+                    .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.BOOK_NOT_FOUND);
+            verify(authorRepository, never()).findAllById(any());
+            verify(repository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void unknownAuthorIs404AndNothingIsChanged() {
+            BookEntity book = lockedBook();
+            when(authorRepository.findAllById(Set.of(1L, 99L))).thenReturn(List.of(QURBAN));
+
+            assertThatThrownBy(() -> service.patch(ID, new BookPatchRequest("New", Set.of(1L, 99L), "978-1-0")))
+                    .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.AUTHOR_NOT_FOUND);
+            assertThat(book.getTitle()).isEqualTo("Old title");
+            assertThat(book.getIsbn()).isEqualTo("111-1111111");
+            verify(repository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void duplicateIsbnErrorFromTheDatabaseIsNotSwallowed() {
+            // uq_book_isbn raises it on flush; GlobalExceptionHandler turns it into 409 BOOK_ISBN_ALREADY_EXISTS
+            // (checked end-to-end in PatchEndpointsIT).
+            BookEntity book = lockedBook();
+            DataIntegrityViolationException duplicate = new DataIntegrityViolationException("uq_book_isbn");
+            when(repository.saveAndFlush(book)).thenThrow(duplicate);
+
+            assertThatThrownBy(() -> service.patch(ID, new BookPatchRequest(null, null, "978-9952-34-123-4")))
+                    .isSameAs(duplicate);
         }
     }
 

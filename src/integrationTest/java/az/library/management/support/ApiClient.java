@@ -188,6 +188,12 @@ public final class ApiClient {
                 .PUT(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)));
     }
 
+    public Response patch(String path, String body) {
+        return send(request(path, null)
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)));
+    }
+
     public Response delete(String path, String acceptLanguage) {
         return send(request(path, acceptLanguage).DELETE());
     }

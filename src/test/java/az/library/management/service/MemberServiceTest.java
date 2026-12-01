@@ -5,6 +5,7 @@ import az.library.management.exceptions.ErrorCode;
 import az.library.management.mapper.MemberMapper;
 import az.library.management.model.entity.MemberEntity;
 import az.library.management.model.request.MemberCreateRequest;
+import az.library.management.model.request.MemberPatchRequest;
 import az.library.management.model.request.MemberUpdateRequest;
 import az.library.management.model.response.MemberResponse;
 import az.library.management.model.response.PageResponse;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -100,6 +102,73 @@ class MemberServiceTest {
             assertThatThrownBy(() -> service.update(ID, new MemberUpdateRequest("N", "n@example.az")))
                     .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
             verify(repository, never()).saveAndFlush(any());
+        }
+    }
+
+    @Nested
+    class Patch {
+
+        @Test
+        void fullNameAloneIsChangedAndStrippedTheEmailStaysTheSame() {
+            lockedMember();
+
+            MemberResponse response = service.patch(ID, new MemberPatchRequest(" New Name ", null));
+
+            verify(repository).findByIdForUpdate(ID);
+            assertThat(response.fullName()).isEqualTo("New Name");
+            assertThat(response.email()).isEqualTo("old@example.az");
+        }
+
+        @Test
+        void emailAloneIsChangedAndStoredLowerCaseTheNameStaysTheSame() {
+            lockedMember();
+
+            MemberResponse response = service.patch(ID, new MemberPatchRequest(null, "New@Example.AZ"));
+
+            assertThat(response.email()).isEqualTo("new@example.az");
+            assertThat(response.fullName()).isEqualTo("Old Name");
+        }
+
+        @Test
+        void emptyRequestChangesNothingButStillLocksTheMember() {
+            lockedMember();
+
+            MemberResponse response = service.patch(ID, new MemberPatchRequest(null, null));
+
+            verify(repository).findByIdForUpdate(ID);
+            assertThat(response.fullName()).isEqualTo("Old Name");
+            assertThat(response.email()).isEqualTo("old@example.az");
+            assertThat(response.active()).isTrue();
+        }
+
+        @Test
+        void patchingAnInactiveMemberKeepsThemInactive() {
+            MemberEntity member = lockedMember();
+            member.deactivate();
+
+            assertThat(service.patch(ID, new MemberPatchRequest("N", null)).active()).isFalse();
+        }
+
+        @Test
+        void unknownMemberIs404() {
+            when(repository.findByIdForUpdate(ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.patch(ID, new MemberPatchRequest("N", null)))
+                    .extracting(MemberServiceTest::codeOf).isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
+            verify(repository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void duplicateEmailErrorFromTheDatabaseIsNotSwallowed() {
+            // uq_member_email raises it on flush; GlobalExceptionHandler turns it into 409 MEMBER_EMAIL_ALREADY_EXISTS
+            // (checked end-to-end, also for a case-only difference, in PatchEndpointsIT).
+            MemberEntity member = lockedMember();
+            DataIntegrityViolationException duplicate = new DataIntegrityViolationException("uq_member_email");
+            when(repository.saveAndFlush(member)).thenThrow(duplicate);
+
+            assertThatThrownBy(() -> service.patch(ID, new MemberPatchRequest(null, "Taken@Example.az")))
+                    .isSameAs(duplicate);
+            assertThat(member.getEmail()).as("compared lower-case, like PUT").isEqualTo("taken@example.az");
         }
     }
 
