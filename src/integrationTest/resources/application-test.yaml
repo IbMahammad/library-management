@@ -1,0 +1,13 @@
+# Test-only settings, active only in tests annotated with @ActiveProfiles("test") (QueryCountIT).
+# Never copied to src/main: production does not collect Hibernate statistics.
+spring:
+  jpa:
+    properties:
+      hibernate:
+        # Lets a test read how many SQL statements a service method sent (Statistics.getPrepareStatementCount()).
+        generate_statistics: true
+
+logging:
+  level:
+    # With statistics on, Hibernate logs a "Session Metrics" block after every session; keep the test output short.
+    org.hibernate.engine.internal.StatisticalLoggingSessionEventListener: WARN

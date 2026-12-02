@@ -1,0 +1,36 @@
+# Indexes added after the scale audit (ScaleAuditIT: 100 000 books, 20 000 members, 1 000 000 loans). Each index is
+# here because EXPLAIN showed a Seq Scan on a large table for a real API query and the index made it clearly faster.
+# Plain CREATE INDEX briefly blocks writes to the table while it is built (about 2 s for 1 000 000 loans). On a much
+# bigger live table CREATE INDEX CONCURRENTLY would be used instead (see the performance notes).
+databaseChangeLog:
+  - changeSet:
+      id: 008-loan-status-index
+      author: library
+      comment: >-
+        GET /api/loans?status=... and ?overdue=true (LoanRepository.search) and their count queries. Same idea as
+        ix_loan_member_id_id: the filter column first, then id for the ORDER BY id of every page. Without it PostgreSQL
+        walks the whole primary key (the 30 000 ACTIVE loans are the newest of 1 000 000) or scans the table to count.
+        Cost: a return (ACTIVE -> RETURNED) now also updates this index.
+      changes:
+        - createIndex:
+            indexName: ix_loan_status_id
+            tableName: loan
+            columns: [ { column: { name: status } }, { column: { name: id } } ]
+
+  - changeSet:
+      id: 008-trigram-search-indexes
+      author: library
+      comment: >-
+        Case-insensitive "contains" search (lower(column) LIKE '%text%'). A normal B-tree index cannot help when the
+        text starts with %, a trigram (pg_trgm) GIN index can: it indexes every 3-letter piece of the value.
+      changes:
+        # pg_trgm ships with PostgreSQL (contrib) and is a trusted extension (PostgreSQL 13+), so the database owner may
+        # create it; a user without CREATE on the database needs a DBA to create the extension first.
+        - sql: { sql: CREATE EXTENSION IF NOT EXISTS pg_trgm }
+        # AuthorRepository.search (GET /api/authors?query=). It also makes the author subquery of
+        # BookRepository.search (GET /api/books?query=) find the matching authors without reading the whole table.
+        - sql: { sql: CREATE INDEX ix_author_full_name_trgm ON author USING gin (lower(full_name) gin_trgm_ops) }
+        # MemberRepository.search (GET /api/members?query=) matches full name OR e-mail; PostgreSQL combines the two
+        # indexes (BitmapOr). With only one of them the OR would still need a full table scan.
+        - sql: { sql: CREATE INDEX ix_member_full_name_trgm ON member USING gin (lower(full_name) gin_trgm_ops) }
+        - sql: { sql: CREATE INDEX ix_member_email_trgm ON member USING gin (lower(email) gin_trgm_ops) }

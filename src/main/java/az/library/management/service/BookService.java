@@ -55,7 +55,9 @@ public class BookService {
 
     @Transactional(readOnly = true)
     public BookResponse get(long id, CurrentUser user) {
-        BookEntity book = bookRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
+        // Book and authors in one query (the mapper reads the authors).
+        BookEntity book = bookRepository.findWithAuthorsById(id)
+                .orElseThrow(() -> new ApiException(ErrorCode.BOOK_NOT_FOUND));
         // Members only see the catalogue that can be borrowed: an archived book does not exist for them.
         if (book.isArchived() && !user.isLibrarian()) {
             throw new ApiException(ErrorCode.BOOK_NOT_FOUND);

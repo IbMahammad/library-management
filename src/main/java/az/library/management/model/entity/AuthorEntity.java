@@ -30,7 +30,7 @@ public class AuthorEntity {
     private Long id;
 
     @Column(name = "full_name", nullable = false, length = 255)
-    private String fullName;
+        private String fullName;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

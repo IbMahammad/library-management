@@ -9,5 +9,6 @@ databaseChangeLog:
   - include: { file: changes/005-stock-adjustment.yaml, relativeToChangelogFile: true }
   - include: { file: changes/006-indexes.yaml, relativeToChangelogFile: true }
   - include: { file: changes/007-author.yaml, relativeToChangelogFile: true }
+  - include: { file: changes/008-performance-indexes.yaml, relativeToChangelogFile: true }
   # Runs only with the "dev" Liquibase context (set in application-dev.yaml).
   - include: { file: changes/100-seed-data.yaml, relativeToChangelogFile: true }

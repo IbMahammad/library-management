@@ -121,7 +121,7 @@ class BookServiceTest {
 
     @Test
     void unknownBookIs404() {
-        when(repository.findById(ID)).thenReturn(Optional.empty());
+        when(repository.findWithAuthorsById(ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.get(ID, LIBRARIAN))
                 .extracting(BookServiceTest::codeOf).isEqualTo(ErrorCode.BOOK_NOT_FOUND);
@@ -401,7 +401,7 @@ class BookServiceTest {
         when(repository.findAllFiltered(any(), any())).thenReturn(new PageImpl<>(List.of(), pageable, 0));
         BookEntity archived = new BookEntity("Old", Set.of(QURBAN), null, 1, NOW);
         archived.archive();
-        when(repository.findById(ID)).thenReturn(Optional.of(archived));
+        when(repository.findWithAuthorsById(ID)).thenReturn(Optional.of(archived));
 
         service.search(null, true, MEMBER, pageable);
 
