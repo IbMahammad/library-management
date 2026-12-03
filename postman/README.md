@@ -7,8 +7,7 @@
 ## Use it
 
 1. Start the API with the **dev profile** on a **fresh database** (the collection relies on the seed data):
-   - Docker: `docker compose down -v` then `docker compose up --build -d`, or
-   - without Docker: `.\gradlew.bat runLocalEmbeddedApp` (embedded PostgreSQL, seeded every start).
+   - Docker: `docker compose down -v` then `docker compose up --build -d`.
 2. Import both files in Postman and select the environment.
 3. Run the whole collection with the Collection Runner, top to bottom.
 

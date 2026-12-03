@@ -1,4 +1,4 @@
-# Stage 1: build the jar with the Gradle wrapper (tests run on the host: gradlew.bat test integrationTest).
+# Stage 1: build the jar with the Gradle wrapper (tests run on the host: gradlew.bat test).
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle gradle.properties ./

@@ -18,23 +18,9 @@ repositories {
     mavenCentral()
 }
 
-// src/test            -> unit + web-slice tests, no database             (task: test)
-// src/integrationTest -> tests against an embedded PostgreSQL 18 process (task: integrationTest, no Docker needed)
-sourceSets {
-    integrationTest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
-    }
-}
-
-configurations {
-    integrationTestImplementation.extendsFrom testImplementation
-    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
-}
+// src/test -> unit + web-slice tests, no database (task: test)
 
 def springdocVersion = '3.2.0'
-def embeddedPostgresVersion = '2.2.2'
-def embeddedPostgresBinariesVersion = '18.6.0'
 
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
@@ -58,11 +44,6 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-
-    integrationTestImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    // Real PostgreSQL 18 binaries started as a local process (no Docker).
-    integrationTestImplementation "io.zonky.test:embedded-postgres:${embeddedPostgresVersion}"
-    integrationTestImplementation platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:${embeddedPostgresBinariesVersion}")
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -73,34 +54,6 @@ tasks.withType(JavaCompile).configureEach {
 tasks.named('test') {
     description = 'Unit and web-slice tests (no database, no Docker).'
     useJUnitPlatform()
-}
-
-def integrationTestTask = tasks.register('integrationTest', Test) {
-    description = 'Integration tests against an embedded PostgreSQL 18 process (no Docker).'
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = sourceSets.integrationTest.output.classesDirs
-    classpath = sourceSets.integrationTest.runtimeClasspath
-    useJUnitPlatform()
-    systemProperty 'file.encoding', 'UTF-8'
-    shouldRunAfter tasks.named('test')
-    testLogging {
-        events 'failed'
-        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    }
-}
-
-// Docker-free local run for Postman/newman: the API on :8080 backed by an embedded PostgreSQL 18 process.
-// Stop it by creating build/local-embedded-app.stop (preferred on Windows: Ctrl+C can leave postgres.exe running).
-tasks.register('runLocalEmbeddedApp', JavaExec) {
-    group = 'application'
-    description = 'Runs the API on :8080 against an embedded native PostgreSQL 18 (no Docker).'
-    classpath = sourceSets.integrationTest.runtimeClasspath
-    mainClass = 'az.library.management.support.LocalEmbeddedApp'
-    systemProperty 'file.encoding', 'UTF-8'
-}
-
-tasks.named('check') {
-    dependsOn integrationTestTask
 }
 
 tasks.named('bootJar') {

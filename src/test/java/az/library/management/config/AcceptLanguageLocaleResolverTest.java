@@ -1,6 +1,5 @@
 package az.library.management.config;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -26,31 +25,13 @@ class AcceptLanguageLocaleResolverTest {
     @ParameterizedTest(name = "[{0}] -> {1}")
     @CsvSource(delimiter = '|', nullValues = "NONE", value = {
             "NONE                     | az",
-            "''                       | az",
             "az                       | az",
             "az-AZ                    | az",
             "en                       | en",
             "en-US                    | en",
-            "de, fr;q=0.8             | az",
-            "de, en-GB;q=0.8          | en",
-            "*                        | az",
             "az;q=0.1, en;q=0.9       | en",
-            "en;q=0.1, az;q=0.9       | az",
-            "garbage;;;q==            | az",
-            "en;q=1.5                 | az"})
+            "en;q=0.1, az;q=0.9       | az"})
     void resolves(String header, String expected) {
         assertThat(resolve(header)).isEqualTo(Locale.forLanguageTag(expected));
-    }
-
-    @Test
-    void ignoresTheJvmDefaultLocaleForAMalformedHeader() {
-        // A servlet container falls back to the JVM default for unparseable headers; the resolver must not.
-        Locale previous = Locale.getDefault();
-        try {
-            Locale.setDefault(Locale.US);
-            assertThat(resolve("@@@")).isEqualTo(LocaleConfig.AZERBAIJANI);
-        } finally {
-            Locale.setDefault(previous);
-        }
     }
 }

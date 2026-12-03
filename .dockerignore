@@ -19,4 +19,3 @@
 # Sources: only src/main is compiled into the image.
 !src
 src/test
-src/integrationTest

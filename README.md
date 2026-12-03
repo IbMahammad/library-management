@@ -175,7 +175,6 @@ src/main/resources
   messages.properties (Azerbaijani, default), messages_en.properties
   db/changelog/      db.changelog-master.yaml + changes/001-book … 006-indexes, 007-author, 100-seed-data (context dev)
 src/test             unit + web-slice tests (no database)
-src/integrationTest  tests against a real PostgreSQL 18 (embedded process, no Docker)
 postman/             collection + dev environment
 ```
 
@@ -198,22 +197,15 @@ Where to start reading: `LoanController` → `LoanService.borrow` / `returnLoan`
 
 ```powershell
 .\gradlew.bat test              # unit + web-slice tests, no database
-.\gradlew.bat integrationTest   # against an embedded PostgreSQL 18 process, no Docker
-.\gradlew.bat build             # both
+.\gradlew.bat build             # compile, test and build the jar
 ```
 
 CI (`.github/workflows/ci.yml`) runs `./gradlew build` on JDK 21.
 
 ## Postman
 
-See [postman/README.md](postman/README.md). Without Docker you can serve the API with seed data on port 8080:
-
-```powershell
-.\gradlew.bat runLocalEmbeddedApp                     # terminal 1, wait for "LocalEmbeddedApp READY on port 8080"
-npx.cmd --yes newman run postman\library-management.postman_collection.json `
-  -e postman\library-management.postman_environment.json   # terminal 2 (Node.js required)
-New-Item build\local-embedded-app.stop                # clean stop (closes the app and PostgreSQL)
-```
+See [postman/README.md](postman/README.md). Start the API with Docker Compose first (seed data is loaded by the
+dev profile).
 
 ## Caveats
 
@@ -225,5 +217,5 @@ New-Item build\local-embedded-app.stop                # clean stop (closes the a
 - Text fields are not filtered for control characters; a NUL character in a text field is rejected by PostgreSQL
   and answered with 500.
 - Case-insensitive search and author-name uniqueness use PostgreSQL's `lower()`, so they follow the database locale.
-  Compose and the embedded test database use the builtin `C.UTF-8` locale, which lower-cases Azerbaijani letters such
+  Compose uses the builtin `C.UTF-8` locale, which lower-cases Azerbaijani letters such
   as "İ" and "Ə".
