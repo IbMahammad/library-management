@@ -50,6 +50,8 @@ public class LoanService {
         MemberEntity member = lockActiveMember(request.memberId());
         BookEntity book = lockBorrowableBook(request.bookId(), user);
         checkLoanLimit(member);
+        checkNoOverdueLoans(member);
+        checkNotAlreadyBorrowed(member, book);
 
         book.takeOneCopy();
         LocalDate today = today();
@@ -135,6 +137,21 @@ public class LoanService {
     private void checkLoanLimit(MemberEntity member) {
         if (loanRepository.countActiveLoans(member.getId()) >= properties.maxActiveLoans()) {
             throw new ApiException(ErrorCode.LOAN_LIMIT_REACHED);
+        }
+    }
+
+    /** Real-world rule: a member who keeps an overdue book cannot borrow a new one until it is returned. */
+    private void checkNoOverdueLoans(MemberEntity member) {
+        LocalDate today = today();
+        if (loanRepository.existsByMemberIdAndStatusAndDueDateBefore(member.getId(), LoanStatus.ACTIVE, today)) {
+            throw new ApiException(ErrorCode.MEMBER_HAS_OVERDUE_LOANS);
+        }
+    }
+
+    /** Real-world rule: one member holds at most one copy of the same book at a time. */
+    private void checkNotAlreadyBorrowed(MemberEntity member, BookEntity book) {
+        if (loanRepository.existsByMemberIdAndBookIdAndStatus(member.getId(), book.getId(), LoanStatus.ACTIVE)) {
+            throw new ApiException(ErrorCode.BOOK_ALREADY_BORROWED);
         }
     }
 

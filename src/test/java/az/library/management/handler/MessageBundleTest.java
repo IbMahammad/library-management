@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MessageBundleTest extends WebSliceTestBase {
 
     private static final Locale AZ = Locale.of("az");
+    private static final Locale RU = Locale.of("ru");
 
     @Autowired
     private MessageSource messageSource;
@@ -36,6 +37,7 @@ class MessageBundleTest extends WebSliceTestBase {
                 .isEqualTo("Maksimum götürmə limitinə çatmısınız");
         assertThat(messageSource.getMessage("error.LOAN_LIMIT_REACHED", null, Locale.ENGLISH))
                 .isEqualTo("You have reached the maximum borrowing limit");
+        assertThat(messageSource.getMessage("error.BOOK_UNAVAILABLE", null, RU)).isEqualTo("Книга сейчас недоступна");
         // ə (U+0259) and ı (U+0131) survive loading.
         assertThat(messageSource.getMessage("error.LOAN_LIMIT_REACHED", null, AZ)).contains("ə", "ı");
     }
@@ -49,22 +51,25 @@ class MessageBundleTest extends WebSliceTestBase {
     }
 
     @Test
-    void everyErrorCodeHasDistinctMessagesInBothLanguagesWithoutFormatHazards() {
+    void everyErrorCodeHasDistinctMessagesInAllLanguagesWithoutFormatHazards() {
         for (ErrorCode code : ErrorCode.values()) {
             String az = messageSource.getMessage(code.messageKey(), null, null, AZ);
             String en = messageSource.getMessage(code.messageKey(), null, null, Locale.ENGLISH);
+            String ru = messageSource.getMessage(code.messageKey(), null, null, RU);
             assertThat(az).as("az %s", code).isNotBlank();
             assertThat(en).as("en %s", code).isNotBlank();
+            assertThat(ru).as("ru %s", code).isNotBlank();
+            assertThat(ru).as("ru text must differ from az for %s", code).isNotEqualTo(az);
             assertThat(en).as("en text must differ from az for %s", code).isNotEqualTo(az);
             // MessageFormat applies only when a service passes args; apostrophes and braces would render differently.
-            assertThat(az + en).as("format hazards in %s", code).doesNotContain("'", "{", "}");
+            assertThat(az + en + ru).as("format hazards in %s", code).doesNotContain("'", "{", "}");
             // Same text whether or not a service passes arguments.
             assertThat(messageSource.getMessage(code.messageKey(), new Object[]{42L}, AZ)).isEqualTo(az);
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"messages.properties", "messages_en.properties"})
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
     void bundlesAreValidUtf8WithIdenticalKeys(String file) throws Exception {
         byte[] bytes;
         try (InputStream in = getClass().getClassLoader().getResourceAsStream(file)) {

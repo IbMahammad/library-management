@@ -1539,6 +1539,45 @@
           }
         },
         {
+          "name": "Same book again -> 409 BOOK_ALREADY_BORROWED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code BOOK_ALREADY_BORROWED\", () => pm.expect(pm.response.json().code).to.eql(\"BOOK_ALREADY_BORROWED\"));",
+                  "pm.test(\"Azerbaijani message\", () => pm.expect(pm.response.json().message).to.eql(\"Bu kitab artıq bu üzvdədir\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "loans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": 1,\n  \"memberId\": 4\n}"
+            }
+          }
+        },
+        {
           "name": "Librarian returns it",
           "event": [
             {
@@ -1640,6 +1679,54 @@
               {
                 "key": "Accept-Language",
                 "value": "en"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "loans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": 2,\n  \"memberId\": 4\n}"
+            }
+          }
+        },
+        {
+          "name": "Book with 0 copies, Russian -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"JSON error with code BOOK_UNAVAILABLE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.code).to.eql(\"BOOK_UNAVAILABLE\");",
+                  "    pm.expect(p.status).to.eql(409);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.eql(\"Книга сейчас недоступна\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "ru"
               },
               {
                 "key": "Content-Type",

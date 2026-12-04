@@ -171,7 +171,8 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
             "EN-gb                | en",
             "fr                   | az",
             "fr-FR, en;q=0.5      | en",
-            "ru;q=0.9, az;q=0.8   | az",
+            "ru                   | ru",
+            "ru;q=0.9, az;q=0.8   | ru",
             "*                    | az",
             "en;q=0, az           | az",
             "en;q=0.3, az;q=0.7   | az",
@@ -184,7 +185,13 @@ class GlobalExceptionHandlerWebTest extends WebSliceTestBase {
         if (header != null) {
             request.header("Accept-Language", header);
         }
-        String detail = "az".equals(expected) ? "Kitab hal-hazırda mövcud deyil" : "The book is currently not available";
+        String detail = "Kitab hal-hazırda mövcud deyil";
+        if ("en".equals(expected)) {
+            detail = "The book is currently not available";
+        }
+        if ("ru".equals(expected)) {
+            detail = "Книга сейчас недоступна";
+        }
 
         mvc.perform(request)
                 .andExpect(status().isConflict())

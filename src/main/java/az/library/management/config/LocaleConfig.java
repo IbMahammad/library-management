@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Response language from the {@code Accept-Language} header: {@code az} (default) or {@code en}.
+ * Response language from the {@code Accept-Language} header: {@code az} (default), {@code en} or {@code ru}.
  *
  * <p>The bean must be named {@code localeResolver}: that name replaces Spring Boot's default resolver.
  */
@@ -20,6 +20,7 @@ import java.util.Locale;
 public class LocaleConfig {
 
     public static final Locale AZERBAIJANI = Locale.of("az");
+    public static final Locale RUSSIAN = Locale.of("ru");
 
     @Bean(name = DispatcherServlet.LOCALE_RESOLVER_BEAN_NAME)
     public LocaleResolver localeResolver() {
@@ -46,7 +47,7 @@ public class LocaleConfig {
                 return best;
             }
         };
-        resolver.setSupportedLocales(List.of(AZERBAIJANI, Locale.ENGLISH));
+        resolver.setSupportedLocales(List.of(AZERBAIJANI, Locale.ENGLISH, RUSSIAN));
         resolver.setDefaultLocale(AZERBAIJANI);
         return resolver;
     }

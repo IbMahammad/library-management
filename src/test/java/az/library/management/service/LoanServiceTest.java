@@ -259,4 +259,35 @@ class LoanServiceTest {
         assertThat(mapper.toResponse(dueToday).overdue()).isFalse();
         assertThat(mapper.toResponse(dueYesterday).overdue()).isTrue();
     }
+
+    @Test
+    void aMemberWithAnOverdueLoanCannotBorrow() {
+        member(true);
+        book(1, false);
+        // The clock is 16 Nov 20:30 UTC, which is already 17 Nov in Baku: that is "today" for the overdue check.
+        when(loanRepository.existsByMemberIdAndStatusAndDueDateBefore(MEMBER_ID, LoanStatus.ACTIVE,
+                LocalDate.of(2026, 11, 17))).thenReturn(true);
+
+        assertThat(borrowError()).isEqualTo(ErrorCode.MEMBER_HAS_OVERDUE_LOANS);
+    }
+
+    @Test
+    void aMemberCannotHoldTwoCopiesOfTheSameBook() {
+        member(true);
+        book(1, false);
+        when(loanRepository.existsByMemberIdAndBookIdAndStatus(MEMBER_ID, BOOK_ID, LoanStatus.ACTIVE))
+                .thenReturn(true);
+
+        assertThat(borrowError()).isEqualTo(ErrorCode.BOOK_ALREADY_BORROWED);
+    }
+
+    @Test
+    void theLoanLimitIsCheckedBeforeOverdueLoans() {
+        member(true);
+        book(1, false);
+        when(loanRepository.countActiveLoans(MEMBER_ID)).thenReturn(3L);
+        when(loanRepository.existsByMemberIdAndStatusAndDueDateBefore(anyLong(), any(), any())).thenReturn(true);
+
+        assertThat(borrowError()).isEqualTo(ErrorCode.LOAN_LIMIT_REACHED);
+    }
 }

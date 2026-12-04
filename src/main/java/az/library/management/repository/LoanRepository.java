@@ -27,6 +27,12 @@ public interface LoanRepository extends JpaRepository<LoanEntity, Long> {
             """)
     long countActiveLoans(@Param("memberId") long memberId);
 
+    /** True when the member already holds this book in a loan with the given status (used with ACTIVE). */
+    boolean existsByMemberIdAndBookIdAndStatus(long memberId, long bookId, LoanStatus status);
+
+    /** True when the member has a loan with the given status due before {@code date} (ACTIVE + today = overdue). */
+    boolean existsByMemberIdAndStatusAndDueDateBefore(long memberId, LoanStatus status, LocalDate date);
+
     boolean existsByBookId(long bookId);
 
     boolean existsByMemberId(long memberId);

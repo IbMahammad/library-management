@@ -9,7 +9,7 @@ import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Unit test: the response language (az or en) is chosen from Accept-Language; missing or unsupported values give az. */
+/** Unit test: the response language (az, en or ru) is chosen from Accept-Language; missing or unsupported values give az. */
 class AcceptLanguageLocaleResolverTest {
 
     private final LocaleResolver resolver = new LocaleConfig().localeResolver();
@@ -30,7 +30,10 @@ class AcceptLanguageLocaleResolverTest {
             "en                       | en",
             "en-US                    | en",
             "az;q=0.1, en;q=0.9       | en",
-            "en;q=0.1, az;q=0.9       | az"})
+            "en;q=0.1, az;q=0.9       | az",
+            "ru                       | ru",
+            "ru-RU                    | ru",
+            "en;q=0.1, ru;q=0.9       | ru"})
     void resolves(String header, String expected) {
         assertThat(resolve(header)).isEqualTo(Locale.forLanguageTag(expected));
     }

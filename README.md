@@ -126,7 +126,7 @@ Every error is `application/json` with the same shape:
 ```
 
 `errors` appears only when single fields or parameters can be named (400). `code` is stable (see `ErrorCode`);
-`message` is Azerbaijani by default, send `Accept-Language: en` for English. 400 = invalid input, 401/403 = see above,
+`message` is Azerbaijani by default, send `Accept-Language: en` for English or `Accept-Language: ru` for Russian. 400 = invalid input, 401/403 = see above,
 404 = unknown resource, 409 = the business conflicts above, 429 = too many failed logins, 503 = deadlock (retry,
 `Retry-After: 1`) or database unavailable, 500 = anything else. Bodies never contain SQL, stack traces or credentials.
 
@@ -172,7 +172,7 @@ src/main/java/az/library/management
   config/            clock, locale, OpenAPI, WebConfig, LibraryProperties
 src/main/resources
   application.yaml, application-dev.yaml (seed data on)
-  messages.properties (Azerbaijani, default), messages_en.properties
+  messages.properties (Azerbaijani, default), messages_en.properties, messages_ru.properties
   db/changelog/      db.changelog-master.yaml + changes/001-book … 006-indexes, 007-author, 100-seed-data (context dev)
 src/test             unit + web-slice tests (no database)
 postman/             collection + dev environment
