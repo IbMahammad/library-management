@@ -1,4 +1,4 @@
-# Indexes added after the scale audit (ScaleAuditIT: 100 000 books, 20 000 members, 1 000 000 loans). Each index is
+# Indexes added after a scale audit on a test database (100 000 books, 20 000 members, 1 000 000 loans). Each index is
 # here because EXPLAIN showed a Seq Scan on a large table for a real API query and the index made it clearly faster.
 # Plain CREATE INDEX briefly blocks writes to the table while it is built (about 2 s for 1 000 000 loans). On a much
 # bigger live table CREATE INDEX CONCURRENTLY would be used instead (see the performance notes).

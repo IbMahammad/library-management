@@ -1,5 +1,5 @@
-# Builds the project and runs all tests (unit + integration) on every push and pull request.
-# Integration tests start an embedded PostgreSQL 18 process (zonky), so no Docker service is needed.
+# Builds the project and runs all tests on every push and pull request.
+# The tests are unit and web-slice tests without a database, so no PostgreSQL or Docker service is needed.
 name: CI
 
 on:

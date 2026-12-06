@@ -20,7 +20,7 @@ Folders: **Auth** → **Books** → **Members** → **Loans** → **Security neg
   `code` and `status` (and the Azerbaijani/English `message` where the business rules name it).
 - Negative cases: no or invalid token → 401, member on an admin endpoint → 403, member borrowing for another member
   → 403, member returning someone else's loan → 404 `LOAN_NOT_FOUND`, 0-stock book → 409 `BOOK_UNAVAILABLE`, 4th loan → 409
-  `LOAN_LIMIT_REACHED`, double return → 409 `LOAN_ALREADY_RETURNED`, archived book → 409 `BOOK_ARCHIVED` for the
+  `LOAN_LIMIT_REACHED`, the same book twice → 409 `BOOK_ALREADY_BORROWED`, double return → 409 `LOAN_ALREADY_RETURNED`, archived book → 409 `BOOK_ARCHIVED` for the
   librarian but 404 `BOOK_NOT_FOUND` for a member (read or borrow), inactive member → 409 `MEMBER_INACTIVE`, duplicate
   ISBN / e-mail → 409.
 - New books and members get unique names (`{{$timestamp}}`) and every borrowed copy is returned, so the collection

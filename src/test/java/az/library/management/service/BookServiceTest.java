@@ -261,7 +261,7 @@ class BookServiceTest {
         @Test
         void duplicateIsbnErrorFromTheDatabaseIsNotSwallowed() {
             // uq_book_isbn raises it on flush; GlobalExceptionHandler turns it into 409 BOOK_ISBN_ALREADY_EXISTS
-            // (checked end-to-end in PatchEndpointsIT).
+            // (the mapping itself is tested in DatabaseErrorClassificationTest).
             BookEntity book = lockedBook();
             DataIntegrityViolationException duplicate = new DataIntegrityViolationException("uq_book_isbn");
             when(repository.saveAndFlush(book)).thenThrow(duplicate);

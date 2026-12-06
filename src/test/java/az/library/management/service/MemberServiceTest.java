@@ -161,7 +161,7 @@ class MemberServiceTest {
         @Test
         void duplicateEmailErrorFromTheDatabaseIsNotSwallowed() {
             // uq_member_email raises it on flush; GlobalExceptionHandler turns it into 409 MEMBER_EMAIL_ALREADY_EXISTS
-            // (checked end-to-end, also for a case-only difference, in PatchEndpointsIT).
+            // (the mapping itself is tested in DatabaseErrorClassificationTest).
             MemberEntity member = lockedMember();
             DataIntegrityViolationException duplicate = new DataIntegrityViolationException("uq_member_email");
             when(repository.saveAndFlush(member)).thenThrow(duplicate);

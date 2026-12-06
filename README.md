@@ -77,6 +77,9 @@ Send `Authorization: Bearer <accessToken>` with every other request. Tokens are 
 |---|---|
 | Stock | Borrowing a book with `availableCopies = 0` → **409** `BOOK_UNAVAILABLE` "Kitab hal-hazırda mövcud deyil". No loan is created, stock is unchanged. |
 | Member limit | At most **3 ACTIVE** loans per member (`library.max-active-loans`; RETURNED loans don't count) → **409** `LOAN_LIMIT_REACHED` "Maksimum götürmə limitinə çatmısınız". If both rules fail, the stock error is reported. |
+| Same book twice | A member holds at most one copy of the same book at a time: a second borrow of a book the member has not returned yet → **409** `BOOK_ALREADY_BORROWED`. |
+| Overdue loans | A member who keeps an overdue book cannot borrow a new one until it is returned → **409** `MEMBER_HAS_OVERDUE_LOANS`. |
+| Check order | Inactive member → archived book → stock → member limit → overdue loans → same book twice; the first rule that fails is reported. |
 | Atomic borrow | One ACTIVE loan + stock −1 in one database transaction; any failure leaves both unchanged. |
 | Atomic return | Only an ACTIVE loan: status RETURNED, `returnDate` = today, stock +1 in one transaction. A repeated or simultaneous second return → **409** `LOAN_ALREADY_RETURNED`; the first `returnDate` is kept. |
 | Archived book / inactive member | Cannot start a new loan → **409** `BOOK_ARCHIVED` / `MEMBER_INACTIVE`. For a MEMBER an archived book does not exist: reading or borrowing it is **404** `BOOK_NOT_FOUND`. Existing loans can always be returned. |
@@ -173,7 +176,8 @@ src/main/java/az/library/management
 src/main/resources
   application.yaml, application-dev.yaml (seed data on)
   messages.properties (Azerbaijani, default), messages_en.properties, messages_ru.properties
-  db/changelog/      db.changelog-master.yaml + changes/001-book … 006-indexes, 007-author, 100-seed-data (context dev)
+  db/changelog/      db.changelog-master.yaml + changes/001-book … 006-indexes, 007-author, 008-performance-indexes,
+                     100-seed-data (context dev)
 src/test             unit + web-slice tests (no database)
 postman/             collection + dev environment
 ```

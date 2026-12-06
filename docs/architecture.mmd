@@ -24,7 +24,7 @@ flowchart TB
             loanC["LoanController<br/>/api/loans"]
         end
 
-        geh["GlobalExceptionHandler<br/>ApiException + ErrorCode → ErrorResponse<br/>(MessageSource: az / en)"]
+        geh["GlobalExceptionHandler<br/>ApiException + ErrorCode → ErrorResponse<br/>(MessageSource: az / en / ru)"]
 
         subgraph svc["Services (@Transactional business rules)"]
             direction LR

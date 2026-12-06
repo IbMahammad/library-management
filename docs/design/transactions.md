@@ -59,8 +59,11 @@ reports as an error (500).
 
 ## Failures
 
-Any exception rolls back the whole transaction, so a borrow never leaves "stock −1 without a loan". A deadlock or
+Any runtime exception (`ApiException` included) rolls back the whole transaction, so a borrow never leaves "stock −1 without a loan". A deadlock or
 serialization failure (SQLSTATE 40P01 / 40001) → 503 `CONCURRENCY_TIMEOUT` with `Retry-After: 1`; a lost connection →
 503 `DATABASE_UNAVAILABLE`; anything else → 500.
 
-Tested in `LendingConcurrencyIT` (last copy, member limit, double return) and `TransactionFailureIT`.
+The lock order is checked by unit tests (`LoanServiceTest` verifies with Mockito `InOrder` that the member is locked
+before the book and the loans are counted after the locks). The tests run without a database, so real concurrent
+requests against PostgreSQL are not tested automatically; an integration test (for example with Testcontainers) is
+the next step.
